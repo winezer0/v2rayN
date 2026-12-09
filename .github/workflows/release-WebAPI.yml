@@ -30,7 +30,7 @@ jobs:
 
   release-web-packages:
     name: sign and upload Web API packages
-    # Upload through the shared signing flow, exactly like the desktop packages.
+    # Upload through the shared signing flow.
     if: inputs.release_tag != ''
     needs: build
     uses: ./.github/workflows/upload-sign.yml
