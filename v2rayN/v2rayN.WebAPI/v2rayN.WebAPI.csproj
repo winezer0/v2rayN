@@ -11,7 +11,14 @@
     <WebCommit Condition="'$(WebCommit)' == ''">unknown</WebCommit>
     <WebBuildDate Condition="'$(WebBuildDate)' == ''">unknown</WebBuildDate>
     <WebRepository Condition="'$(WebRepository)' == ''">2dust/v2rayN</WebRepository>
+    <WebUiProjectDirectory>$(MSBuildThisFileDirectory)../../v2rayN-WebUI</WebUiProjectDirectory>
+    <WebUiDistDirectory>$(WebUiProjectDirectory)/dist</WebUiDistDirectory>
   </PropertyGroup>
+
+  <ItemGroup>
+    <WebUiBuildInput Include="$(WebUiProjectDirectory)/**/*"
+                     Exclude="$(WebUiProjectDirectory)/node_modules/**/*;$(WebUiDistDirectory)/**/*" />
+  </ItemGroup>
 
   <ItemGroup>
     <AssemblyMetadata Include="WebVersion" Value="$(WebVersion)" />
@@ -43,4 +50,28 @@
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="BuildWebUi"
+          Condition="'$(SkipWebUiBuild)' != 'true'"
+          Inputs="@(WebUiBuildInput)"
+          Outputs="$(WebUiDistDirectory)/index.html">
+    <Error Condition="!Exists('$(WebUiProjectDirectory)/package.json')"
+           Text="The v2rayN-WebUI source directory is missing: $(WebUiProjectDirectory)" />
+    <Exec WorkingDirectory="$(WebUiProjectDirectory)" Command="npm ci" />
+    <Exec WorkingDirectory="$(WebUiProjectDirectory)" Command="npm run build" />
+  </Target>
+
+  <Target Name="PrepareWebUiForPublish" BeforeTargets="Publish" DependsOnTargets="BuildWebUi">
+    <Error Condition="!Exists('$(WebUiDistDirectory)/index.html')"
+           Text="The v2rayN-WebUI build is missing. Build v2rayN-WebUI or publish without SkipWebUiBuild." />
+  </Target>
+
+  <Target Name="CopyWebUiToPublishDirectory" AfterTargets="Publish">
+    <ItemGroup>
+      <WebUiPublishFile Include="$(WebUiDistDirectory)/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WebUiPublishFile)"
+          DestinationFiles="@(WebUiPublishFile->'$(PublishDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

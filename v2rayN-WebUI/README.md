@@ -157,8 +157,11 @@ mkdir -p /opt/v2rayn-webui
 cp -a dist/. /opt/v2rayn-webui/
 ```
 
-The API does not serve or configure these files. Relative static-asset paths support both a
-domain root and a subdirectory. The API release and self-update are independent of this site.
+The WebAPI release built from this repository also includes the generated static files and serves
+them from `/` alongside `/api`. This same artifact remains suitable for an independent static host;
+relative asset paths support both a domain root and a subdirectory. API self-updates replace the
+backend executable, while WebUI changes ship in the full install package or can be deployed
+independently.
 
 ### GitHub Pages
 

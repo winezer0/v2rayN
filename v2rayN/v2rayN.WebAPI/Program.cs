@@ -243,6 +243,7 @@ internal static class Program
         var runtime = app.Services.GetRequiredService<V2rayRuntime>();
         app.UseMiddleware<WebSecurityHeadersMiddleware>();
         app.UseMiddleware<WebAuthRequestBodyLimitMiddleware>();
+        app.UseWebUi();
         app.UseRouting();
         app.UseMiddleware<WebOriginGuardMiddleware>();
         app.UseCors(WebCorsPolicy.PolicyName); // OPTIONS must complete before session auth.

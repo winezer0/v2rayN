@@ -114,7 +114,14 @@ if [[ "$healthy" != true ]]; then
   echo "Full ZIP did not become healthy within 90 seconds." >&2
   exit 1
 fi
-test "$(curl --noproxy '*' --silent --show-error -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")" = 404
+ui_url="http://127.0.0.1:$port"
+test "$(curl --noproxy '*' --silent --show-error -o "$temporary/webui-index.html" -w '%{http_code}' "$ui_url/")" = 200
+grep -Fq '<title>v2rayN Web</title>' "$temporary/webui-index.html"
+ui_script="$(python3 -c 'import re,sys; html=open(sys.argv[1], encoding="utf-8").read(); match=re.search(r"src=\"(\./assets/[^\"]+\.js)\"", html); assert match, "built WebUI script is missing"; print(match.group(1))' "$temporary/webui-index.html")"
+curl --noproxy '*' --silent --show-error --fail "$ui_url/${ui_script#./}" -o "$temporary/webui.js"
+test -s "$temporary/webui.js"
+curl --noproxy '*' --silent --show-error --fail -D "$temporary/webui-config.headers" -o /dev/null "$ui_url/webui-config.js"
+grep -Fiq 'Cache-Control: no-store' "$temporary/webui-config.headers"
 grep -Fiq 'X-v2rayn-WebAPI-instance-pid:' "$temporary/health.headers"
 grep -Fiq "X-v2rayn-WebAPI-version: $expected_version" "$temporary/health.headers"
 grep -Fiq 'X-v2rayn-WebAPI-core-state: stopped' "$temporary/health.headers"

@@ -53,6 +53,7 @@ fi
   -p:WebCommit="$web_commit" \
   -p:WebBuildDate="$web_build_date" \
   -p:WebRepository="$web_repository" \
+  -p:SkipWebUiBuild="${V2RAYN_SKIP_WEBUI_BUILD:-false}" \
   --output "$output_dir"
 
 # The "SQLite" NuGet package has no linux-loongarch64 native, so build it here. It lands next

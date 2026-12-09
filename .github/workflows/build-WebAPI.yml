@@ -18,6 +18,7 @@ on:
     branches: [master]
     paths:
       - 'v2rayN/v2rayN.WebAPI/**'
+      - 'v2rayN-WebUI/**'
       - 'v2rayN/ServiceLib/**'
       - 'v2rayN/ServiceLib.Tests/**'
       - 'v2rayN/Directory.Build.*'
@@ -32,6 +33,7 @@ on:
     branches: [master]
     paths:
       - 'v2rayN/v2rayN.WebAPI/**'
+      - 'v2rayN-WebUI/**'
       - 'v2rayN/ServiceLib/**'
       - 'v2rayN/ServiceLib.Tests/**'
       - 'v2rayN/Directory.Build.*'
@@ -114,6 +116,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Verify API build, backend and ServiceLib tests, native startup and package boundaries
         run: bash v2rayN/v2rayN.WebAPI/Scripts/verify.sh "$RUNNER_TEMP/v2rayN.WebAPI-verify"
       - name: Check patch whitespace
@@ -151,6 +156,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
@@ -333,6 +341,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
@@ -460,6 +471,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Publish native API
         run: bash v2rayN/v2rayN.WebAPI/Scripts/publish-native.sh "$RID"
       - name: Verify native executable
@@ -519,6 +533,13 @@ jobs:
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "${GITHUB_SHA}"
           git checkout FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build WebUI for linux-riscv64
+        run: |
+          npm ci --prefix v2rayN-WebUI
+          npm run build --prefix v2rayN-WebUI
       - name: Install community .NET SDK (linux-riscv64)
         shell: bash
         run: |
@@ -649,6 +670,13 @@ jobs:
           git -C repo remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git -C repo fetch --depth=1 origin "${GITHUB_SHA}"
           git -C repo checkout FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build WebUI for linux-loongarch64
+        run: |
+          npm ci --prefix repo/v2rayN-WebUI
+          npm run build --prefix repo/v2rayN-WebUI
       - name: Download QEMU prebuild
         run: |
           set -euo pipefail
@@ -694,7 +722,7 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc libc6-dev >/dev/null || exit 9
           fi
           mkdir -p /workspace/publish/linux-loongarch64
-          V2RAYN_WEB_VERSION="$WEB_VERSION" V2RAYN_WEB_REPOSITORY="$WEB_REPOSITORY" V2RAYN_WEB_COMMIT="$WEB_COMMIT" V2RAYN_WEB_BUILD_DATE="$WEB_BUILD_DATE" \
+          V2RAYN_SKIP_WEBUI_BUILD=true V2RAYN_WEB_VERSION="$WEB_VERSION" V2RAYN_WEB_REPOSITORY="$WEB_REPOSITORY" V2RAYN_WEB_COMMIT="$WEB_COMMIT" V2RAYN_WEB_BUILD_DATE="$WEB_BUILD_DATE" \
             bash v2rayN/v2rayN.WebAPI/Scripts/publish-native.sh linux-loongarch64 /workspace/publish/linux-loongarch64 2>&1 | tee /tmp/publish.log
           rc=$?
           if [ $rc -eq 0 ]; then

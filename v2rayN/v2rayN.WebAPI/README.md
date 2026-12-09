@@ -4,10 +4,12 @@
 REST APIs, authenticated SSE/runtime events, setup and sessions, settings and options,
 profiles/subscriptions, routing and DNS, backups, updates, and the existing Core runtime bridge.
 It runs without a browser or desktop session. The API has no dependency on
-Vue, React, Vite, Node.js, npm, or any frontend manifest.
+Vue, React, Vite, Node.js, npm, or any frontend manifest at runtime.
 
-The API only serves API endpoints; it does not host, inspect, or configure a WebUI.
-An independent WebUI or other HTTP client manages its own hosting and configuration.
+Publishing also builds the existing `v2rayN-WebUI` project with Node.js 22 and bundles its static
+files with the API. The WebAPI serves that interface at `/` on the same origin as `/api`, so no
+separate WebUI server or CORS configuration is needed for the bundled interface. Management actions
+still require the normal WebAPI login and session.
 
 ## Start the API
 

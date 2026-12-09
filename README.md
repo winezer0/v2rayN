@@ -1,6 +1,6 @@
 # v2rayN.WebAPI
 
-`v2rayN.WebAPI` is a headless ASP.NET Core API for managing the v2rayN runtime. It is the product maintained in this repository.
+`v2rayN.WebAPI` is an ASP.NET Core service for managing the v2rayN runtime. It bundles the existing `v2rayN-WebUI` frontend and serves it from the same origin as its API. It is the product maintained in this repository.
 
 ## Documentation
 
