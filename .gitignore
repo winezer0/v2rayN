@@ -402,3 +402,4 @@ FodyWeavers.xsd
 # JetBrains Rider
 .idea/
 *.sln.iml
+/v2rayN/v2rayN.WebAPI/publish-webui-integration

@@ -1,10 +1,7 @@
 <Solution>
   <Folder Name="/GitHub Action/">
-    <File Path="../.github/workflows/build-all.yml" />
     <File Path="../.github/workflows/build-WebAPI.yml" />
-    <File Path="../.github/workflows/release-WebAPI.yml" />
-    <File Path="../.github/workflows/pub-key.yml" />
-    <File Path="../.github/workflows/upload-sign.yml" />
+    <File Path="../.github/workflows/release.yml" />
     <File Path="../.github/workflows/test.yml" />
     <File Path="../scripts/package-sqlite-loongarch64.sh" />
   </Folder>

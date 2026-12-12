@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Build or verify the v2rayN WebAPI `WebAPI-update.json` release manifest.
 
-The manifest is published next to the official v2rayN Release assets. Every URL points at the
-official release tag in the repository that produced the assets, so the Web self-update never
-depends on a fork-specific release channel.
+The manifest is published next to the v2rayN WebAPI Release assets. Every URL points at the
+release tag in the repository that produced the assets.
 
 Verification also opens each app-only archive and cross-checks its embedded
 `v2rayN.WebAPI.build.json` against the manifest. App-only archives contain only the API executable
 and build identity; unrelated files are neither packaged nor touched by self-update.
 
 Usage:
-  web-update-manifest.py write --version 7.25.4 --repository 2dust/v2rayN --commit <sha> \
+  web-update-manifest.py write --version 7.25.4 --repository winezer0/v2rayN --commit <sha> \
       --build-date 2026-09-28T00:00:00Z --dist dist --output dist/WebAPI-update.json
-  web-update-manifest.py verify --manifest dist/WebAPI-update.json --dist dist [--repository 2dust/v2rayN]
+  web-update-manifest.py verify --manifest dist/WebAPI-update.json --dist dist [--repository winezer0/v2rayN]
 """
 
 from __future__ import annotations
@@ -42,7 +41,10 @@ WINDOWS_PE_MACHINES = {
 }
 MAX_ARCHIVE_ENTRIES = 10000
 MAX_EXPANDED_ARCHIVE_BYTES = 1024 * 1024 * 1024
-VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+VERSION_RE = re.compile(
+    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$"
+)
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$")
 OFFICIAL_URL_RE = re.compile(
     r"^https://github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+/releases/download/(?P<tag>[^/]+)/(?P<asset>[^/]+)$"
@@ -90,8 +92,19 @@ def asset_url(repository: str, version: str, asset: str) -> str:
     return f"https://github.com/{repository}/releases/download/{version}/{asset}"
 
 
-def require_release_files(dist: Path) -> None:
-    for rid in ASSETS:
+def release_rids(excluded_rids: list[str] | None = None) -> list[str]:
+    excluded = set(excluded_rids or [])
+    unknown = excluded - ASSETS.keys()
+    if unknown:
+        fail(f"unknown excluded runtime identifier(s): {', '.join(sorted(unknown))}")
+    selected = [rid for rid in ASSETS if rid not in excluded]
+    if not selected:
+        fail("the release manifest must include at least one runtime identifier")
+    return selected
+
+
+def require_release_files(dist: Path, rids: list[str]) -> None:
+    for rid in rids:
         for asset in (full_asset_name(rid), app_asset_name(rid)):
             path = dist / asset
             if not path.is_file() or path.stat().st_size == 0:
@@ -218,26 +231,41 @@ def package_entry(dist: Path, repository: str, version: str, rid: str) -> dict:
     }
 
 
-def build_manifest(dist: Path, version: str, repository: str, commit: str, build_date: str) -> dict:
+def build_manifest(
+    dist: Path,
+    version: str,
+    repository: str,
+    commit: str,
+    build_date: str,
+    excluded_rids: list[str] | None = None,
+) -> dict:
     if not VERSION_RE.match(version):
-        fail(f"official release versions must be x.y.z, got: {version}")
+        fail(f"release version must be a semantic version, got: {version}")
     if not REPOSITORY_RE.match(repository):
         fail(f"invalid release repository: {repository}")
     if not commit or commit == "unknown":
         fail("the manifest requires a real commit identity")
     if not build_date or build_date == "unknown":
         fail("the manifest requires a real build date")
-    require_release_files(dist)
+    rids = release_rids(excluded_rids)
+    require_release_files(dist, rids)
     return {
         "product": PRODUCT,
         "version": version,
         "commit": commit,
         "buildDate": build_date,
-        "packages": [package_entry(dist, repository, version, rid) for rid in ASSETS],
+        "packages": [package_entry(dist, repository, version, rid) for rid in rids],
     }
 
 
-def verify_manifest(manifest_path: Path, dist: Path, repository: str | None, version: str | None = None) -> None:
+def verify_manifest(
+    manifest_path: Path,
+    dist: Path,
+    repository: str | None,
+    version: str | None = None,
+    excluded_rids: list[str] | None = None,
+) -> None:
+    rids = release_rids(excluded_rids)
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -255,15 +283,15 @@ def verify_manifest(manifest_path: Path, dist: Path, repository: str | None, ver
         fail(f"{manifest_path} has no build date")
 
     packages = manifest.get("packages")
-    if not isinstance(packages, list) or len(packages) != len(ASSETS):
-        fail(f"{manifest_path} must contain exactly {len(ASSETS)} packages")
+    if not isinstance(packages, list) or len(packages) != len(rids):
+        fail(f"{manifest_path} must contain exactly {len(rids)} packages")
     by_rid = {}
     for package in packages:
         if not isinstance(package, dict):
             fail(f"{manifest_path} contains a non-object package entry")
         rid = package.get("rid")
-        if rid not in ASSETS:
-            fail(f"{manifest_path} contains an unsupported runtime identifier: {rid!r}")
+        if rid not in rids:
+            fail(f"{manifest_path} contains a runtime identifier excluded from this release: {rid!r}")
         if rid in by_rid:
             fail(f"{manifest_path} contains duplicate runtime identifiers")
         asset = package.get("asset")
@@ -288,23 +316,23 @@ def verify_manifest(manifest_path: Path, dist: Path, repository: str | None, ver
         verify_app_archive_identity(path, rid, manifest_version, manifest["commit"], manifest["buildDate"])
         by_rid[rid] = package
 
-    for rid in ASSETS:
+    for rid in rids:
         if rid not in by_rid:
             fail(f"{manifest_path} is missing runtime {rid}")
-    require_release_files(dist)
+    require_release_files(dist, rids)
 
 
 def write_manifest(args: argparse.Namespace) -> None:
     dist = Path(args.dist)
-    manifest = build_manifest(dist, args.version, args.repository, args.commit, args.build_date)
+    manifest = build_manifest(dist, args.version, args.repository, args.commit, args.build_date, args.exclude_rid)
     output = Path(args.output)
     output.write_text(json.dumps(manifest, separators=(",", ":")) + "\n", encoding="utf-8")
-    verify_manifest(output, dist, args.repository, args.version)
+    verify_manifest(output, dist, args.repository, args.version, args.exclude_rid)
     print(f"Wrote {output} for {PRODUCT} {args.version} ({args.repository})")
 
 
 def verify_command(args: argparse.Namespace) -> None:
-    verify_manifest(Path(args.manifest), Path(args.dist), args.repository, args.version)
+    verify_manifest(Path(args.manifest), Path(args.dist), args.repository, args.version, args.exclude_rid)
     print(f"Verified {args.manifest}")
 
 
@@ -319,6 +347,8 @@ def main(argv: list[str]) -> None:
     write_parser.add_argument("--build-date", required=True)
     write_parser.add_argument("--dist", required=True)
     write_parser.add_argument("--output", required=True)
+    write_parser.add_argument("--exclude-rid", action="append", choices=sorted(ASSETS), default=[],
+                              help="omit a runtime identifier from the manifest; may be repeated")
     write_parser.set_defaults(func=write_manifest)
 
     verify_parser = subparsers.add_parser("verify", help="verify WebAPI-update.json against the packaged assets")
@@ -326,6 +356,8 @@ def main(argv: list[str]) -> None:
     verify_parser.add_argument("--dist", required=True)
     verify_parser.add_argument("--repository")
     verify_parser.add_argument("--version", help="require the manifest to match this release version")
+    verify_parser.add_argument("--exclude-rid", action="append", choices=sorted(ASSETS), default=[],
+                               help="omit a runtime identifier from the manifest; may be repeated")
     verify_parser.set_defaults(func=verify_command)
 
     args = parser.parse_args(argv)

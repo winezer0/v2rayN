@@ -1,0 +1,192 @@
+name: Release v2rayN.WebAPI
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (for example 8.0.3-beta.2; no leading v)'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: webapi-release-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  identity:
+    name: Validate release version and target
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve and validate release version
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          EVENT_REF_NAME: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+          FORCED_PUSH: ${{ github.event.forced || false }}
+          RELEASE_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            [[ "$EVENT_REF" == "refs/heads/master" ]] || {
+              echo "Manual releases must be dispatched from master." >&2
+              exit 1
+            }
+            version="$RELEASE_INPUT"
+          else
+            [[ "$EVENT_REF" == refs/tags/* ]] || {
+              echo "Automatic releases must be triggered by a version tag." >&2
+              exit 1
+            }
+            [[ "$FORCED_PUSH" != "true" ]] || {
+              echo "Force-updated release tags are not allowed." >&2
+              exit 1
+            }
+            version="$EVENT_REF_NAME"
+          fi
+
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "Invalid release version: $version" >&2
+            exit 1
+          fi
+
+          git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master
+          git merge-base --is-ancestor "$EVENT_SHA" refs/remotes/origin/master || {
+            echo "Release target must be a commit already merged into master." >&2
+            exit 1
+          }
+
+          if git ls-remote --exit-code --refs origin "refs/tags/$version" >/dev/null 2>&1; then
+            git fetch --force --quiet origin "refs/tags/$version:refs/tags/$version"
+            tag_commit="$(git rev-parse --verify "${version}^{commit}")"
+            [[ "$tag_commit" == "$EVENT_SHA" ]] || {
+              echo "Tag $version already points to a different commit." >&2
+              exit 1
+            }
+          fi
+
+          prerelease=false
+          [[ "$version" != *-* ]] || prerelease=true
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and verify release assets
+    needs: identity
+    uses: ./.github/workflows/build-WebAPI.yml
+    permissions:
+      contents: read
+    with:
+      release_tag: ${{ needs.identity.outputs.version }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: [identity, build]
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      RELEASE_VERSION: ${{ needs.identity.outputs.version }}
+      RELEASE_PRERELEASE: ${{ needs.identity.outputs.prerelease }}
+      RELEASE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: WebAPI-release-*
+          path: dist
+          merge-multiple: true
+      - name: Verify release artifact set
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -s dist/WebAPI-update.json ]] || {
+            echo "WebAPI-update.json is missing or empty." >&2
+            exit 1
+          }
+          shopt -s nullglob
+          packages=(dist/*.zip)
+          (( ${#packages[@]} > 0 )) || {
+            echo "No WebAPI package archives were downloaded." >&2
+            exit 1
+          }
+      - name: Import optional GPG signing key
+        if: ${{ env.GPG_PRIVATE_KEY != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.gnupg
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+      - name: Sign assets and export matching public key
+        if: ${{ env.GPG_PRIVATE_KEY != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fingerprint="$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
+          [[ -n "$fingerprint" ]] || {
+            echo "No GPG secret key found." >&2
+            exit 1
+          }
+          gpg --batch --armor --export "$fingerprint" > dist/v2rayN-public-key.asc
+          shopt -s nullglob
+          files=(dist/*.zip dist/WebAPI-update.json)
+          for file in "${files[@]}"; do
+            gpg --batch --yes --armor --detach-sign --local-user "$fingerprint" --output "$file.sig" "$file"
+          done
+      - name: Create release or upload verified assets
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find dist -maxdepth 1 -type f -print | sort)
+          (( ${#assets[@]} > 0 )) || {
+            echo "No release assets were prepared." >&2
+            exit 1
+          }
+
+          if gh release view "$RELEASE_VERSION" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            release_state="$(gh release view "$RELEASE_VERSION" --repo "$REPOSITORY" --json isDraft,isPrerelease --jq '[.isDraft, .isPrerelease] | @tsv')"
+            read -r existing_draft existing_prerelease <<< "$release_state"
+            if [[ "$existing_draft" != "true" && "$existing_prerelease" != "$RELEASE_PRERELEASE" ]]; then
+              echo "Existing release $RELEASE_VERSION has a different prerelease setting." >&2
+              exit 1
+            fi
+            gh release upload "$RELEASE_VERSION" "${assets[@]}" --repo "$REPOSITORY" --clobber
+            if [[ "$existing_draft" == "true" ]]; then
+              if [[ "$RELEASE_PRERELEASE" == "true" ]]; then
+                gh release edit "$RELEASE_VERSION" --repo "$REPOSITORY" --draft=false --prerelease --latest=false
+              else
+                gh release edit "$RELEASE_VERSION" --repo "$REPOSITORY" --draft=false --prerelease=false --latest
+              fi
+            fi
+          else
+            args=("$RELEASE_VERSION" "${assets[@]}" --repo "$REPOSITORY" --target "$RELEASE_COMMIT" --title "$RELEASE_VERSION" --generate-notes)
+            if [[ "$RELEASE_PRERELEASE" == "true" ]]; then
+              args+=(--prerelease --latest=false)
+            fi
+            gh release create "${args[@]}"
+          fi

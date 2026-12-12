@@ -1,4 +1,4 @@
-name: Update Certificate
+name: Update Root CA Certificates
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
   pull-requests: write
 
 jobs:
-  update-cert:
+  update-root-certificates:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,7 +21,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Update Certificate
+      - name: Update Mozilla and Chromium root CA bundles
         run: |
           dotnet run scripts/UpdateCert.cs
 
@@ -29,8 +29,8 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "Update certificate"
-          title: "Update certificate"
-          body: "This pull request updates the certificate."
-          branch: github-actions/update-certificate
+          commit-message: "Update root CA certificates"
+          title: "Update root CA certificates"
+          body: "This pull request updates the embedded Mozilla and Chromium root CA bundles."
+          branch: github-actions/update-root-certificates
           delete-branch: true

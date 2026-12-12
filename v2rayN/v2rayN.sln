@@ -13,11 +13,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Files", "Solution 
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "GitHub Action", "GitHub Action", "{1EACFDC8-ADD8-4F29-AF60-92AA55D59908}"
 	ProjectSection(SolutionItems) = preProject
-		..\.github\workflows\build-all.yml = ..\.github\workflows\build-all.yml
 		..\.github\workflows\build-WebAPI.yml = ..\.github\workflows\build-WebAPI.yml
-		..\.github\workflows\release-WebAPI.yml = ..\.github\workflows\release-WebAPI.yml
-		..\.github\workflows\pub-key.yml = ..\.github\workflows\pub-key.yml
-		..\.github\workflows\upload-sign.yml = ..\.github\workflows\upload-sign.yml
+		..\.github\workflows\release.yml = ..\.github\workflows\release.yml
 		..\.github\workflows\test.yml = ..\.github\workflows\test.yml
 		..\scripts\package-sqlite-loongarch64.sh = ..\scripts\package-sqlite-loongarch64.sh
 	EndProjectSection
