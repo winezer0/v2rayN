@@ -3,6 +3,10 @@ name: build v2rayN.WebAPI
 on:
   workflow_call:
     inputs:
+      source_sha:
+        required: false
+        type: string
+        default: ''
       release_tag:
         required: false
         type: string
@@ -46,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -100,6 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
@@ -111,7 +117,7 @@ jobs:
       - name: Verify API build, backend and ServiceLib tests, native startup and package boundaries
         run: bash v2rayN/v2rayN.WebAPI/Scripts/verify.sh "$RUNNER_TEMP/v2rayN.WebAPI-verify"
       - name: Check patch whitespace
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
@@ -135,12 +141,13 @@ jobs:
     env:
       TUNIT_MAX_PARALLEL_TESTS: 1
       WEB_VERSION: ${{ needs.identity.outputs.version }}
-      WEB_COMMIT: ${{ github.sha }}
+      WEB_COMMIT: ${{ inputs.source_sha || github.sha }}
       WEB_BUILD_DATE: ${{ needs.identity.outputs.build_date }}
       WEB_REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -320,12 +327,13 @@ jobs:
     env:
       TUNIT_MAX_PARALLEL_TESTS: 1
       WEB_VERSION: ${{ needs.identity.outputs.version }}
-      WEB_COMMIT: ${{ github.sha }}
+      WEB_COMMIT: ${{ inputs.source_sha || github.sha }}
       WEB_BUILD_DATE: ${{ needs.identity.outputs.build_date }}
       WEB_REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -451,11 +459,12 @@ jobs:
       RID: ${{ matrix.rid }}
       V2RAYN_WEB_VERSION: ${{ needs.identity.outputs.version }}
       V2RAYN_WEB_REPOSITORY: ${{ github.repository }}
-      V2RAYN_WEB_COMMIT: ${{ github.sha }}
+      V2RAYN_WEB_COMMIT: ${{ inputs.source_sha || github.sha }}
       V2RAYN_WEB_BUILD_DATE: ${{ needs.identity.outputs.build_date }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -500,6 +509,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@v4
       - name: Build API container (no push)
@@ -515,7 +525,7 @@ jobs:
             RID=${{ matrix.rid }}
             WEB_VERSION=${{ needs.identity.outputs.version }}
             WEB_REPOSITORY=${{ github.repository }}
-            WEB_COMMIT=${{ github.sha }}
+            WEB_COMMIT=${{ inputs.source_sha || github.sha }}
             WEB_BUILD_DATE=${{ needs.identity.outputs.build_date }}
           outputs: type=cacheonly
           push: false
@@ -528,6 +538,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -542,7 +553,7 @@ jobs:
           python3 v2rayN/v2rayN.WebAPI/Scripts/web-update-manifest.py write \
             --version "$RELEASE_TAG" \
             --repository "${{ github.repository }}" \
-            --commit "${{ github.sha }}" \
+            --commit "${{ inputs.source_sha || github.sha }}" \
             --build-date "${{ needs.identity.outputs.build_date }}" \
             --exclude-rid linux-riscv64 \
             --exclude-rid linux-loongarch64 \

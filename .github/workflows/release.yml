@@ -26,6 +26,7 @@ jobs:
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       prerelease: ${{ steps.resolve.outputs.prerelease }}
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,18 +69,28 @@ jobs:
           fi
 
           git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master
-          git merge-base --is-ancestor "$EVENT_SHA" refs/remotes/origin/master || {
-            echo "Release target must be a commit already merged into master." >&2
-            exit 1
-          }
+          target_sha="$EVENT_SHA"
 
           if git ls-remote --exit-code --refs origin "refs/tags/$version" >/dev/null 2>&1; then
             git fetch --force --quiet origin "refs/tags/$version:refs/tags/$version"
             tag_commit="$(git rev-parse --verify "${version}^{commit}")"
-            [[ "$tag_commit" == "$EVENT_SHA" ]] || {
-              echo "Tag $version already points to a different commit." >&2
-              exit 1
-            }
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              target_sha="$tag_commit"
+            else
+              [[ "$tag_commit" == "$EVENT_SHA" ]] || {
+                echo "Tag $version already points to a different commit." >&2
+                exit 1
+              }
+            fi
+          fi
+
+          git merge-base --is-ancestor "$target_sha" refs/remotes/origin/master || {
+            echo "Release target must be a commit already merged into master." >&2
+            exit 1
+          }
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$target_sha" != "$EVENT_SHA" ]]; then
+            echo "Rebuilding existing release tag $version at $target_sha."
           fi
 
           prerelease=false
@@ -87,6 +98,7 @@ jobs:
           {
             echo "version=$version"
             echo "prerelease=$prerelease"
+            echo "target_sha=$target_sha"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -97,6 +109,7 @@ jobs:
       contents: read
     with:
       release_tag: ${{ needs.identity.outputs.version }}
+      source_sha: ${{ needs.identity.outputs.target_sha }}
 
   publish:
     name: Publish GitHub Release
@@ -107,11 +120,11 @@ jobs:
       GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_PRERELEASE: ${{ needs.identity.outputs.prerelease }}
-      RELEASE_COMMIT: ${{ github.sha }}
+      RELEASE_COMMIT: ${{ needs.identity.outputs.target_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.identity.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v8
