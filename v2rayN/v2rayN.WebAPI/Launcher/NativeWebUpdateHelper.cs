@@ -29,7 +29,8 @@ internal sealed record WebUpdateProgressState(
     string? Version,
     string? Detail,
     bool? RollbackSucceeded = null,
-    bool CoreWasRunning = false);
+    bool CoreWasRunning = false,
+    string? MessageKey = null);
 
 internal static class NativeWebUpdateHelper
 {

@@ -8,7 +8,14 @@ export function useRuntime(options: ApiServices & { showNotice: Notice; showErro
   let operationsRequest: Promise<void> | undefined
   let operationsGeneration = 0
   const listeners = computed(() => status.value?.listeners || [])
-  const runtimeVersion = computed(() => status.value?.runtime?.split('|')[0]?.trim() || '')
+  const runtimeVersion = computed(() => {
+    const runtime = status.value?.runtime?.split('|')[0]?.trim() || ''
+    const webVersion = status.value?.webVersion
+    if (!runtime || typeof webVersion !== 'string' || !webVersion.trim()) return runtime
+
+    const version = webVersion.trim().replace(/^v/i, '')
+    return runtime.replace(/\bV\d+(?:\.\d+){1,3}(?:-[^\s|+]+)?(?:\+[^\s|]+)?/i, `V${version}`)
+  })
   const traffic = computed(() => status.value?.traffic || {})
 
   function loadOperations(): Promise<void> {

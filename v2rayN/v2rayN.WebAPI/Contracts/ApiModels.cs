@@ -426,7 +426,8 @@ public sealed record CoreUpdateProgressView(
     string? Version,
     string? Detail,
     bool Batch = false,
-    bool? RollbackSucceeded = null);
+    bool? RollbackSucceeded = null,
+    string? MessageKey = null);
 
 public sealed record WebUpdateTargetView(
     string Name,
@@ -585,6 +586,8 @@ public static class ApiMessageKeys
     public const string CoreUpdateUnsupported = "maintenance.updateUnsupported";
     public const string CoreUpdateAvailable = "maintenance.updateAvailableGeneric";
     public const string CoreUpdateCurrent = "maintenance.upToDateGeneric";
+    public const string WebBuildsUpToDate = "maintenance.webBuildsUpToDate";
+    public const string GeoBatchApplyHint = "maintenance.geoBatchApplyHint";
     public const string GeoUpdateStarted = "updates.geoStarted";
     public const string GeoUpdateBusy = "updates.geoBusy";
     public const string GeoUpdateProgress = "updates.geoProgress";

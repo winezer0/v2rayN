@@ -326,7 +326,8 @@ public sealed partial class V2rayRuntime
                 {
                     checks.Add(new CoreUpdateBatchCheck(coreType, check, IsUpToDate: true));
                     PublishCoreUpdateProgress(coreType, "completed", true, true, wasRunning,
-                        check.Version?.ToString(), check.Msg ?? "Already up to date.", batch: true);
+                        check.Version?.ToString(), check.Msg ?? "Already up to date.", batch: true,
+                        messageKey: ApiMessageKeys.CoreUpdateCurrent);
                     continue;
                 }
 
@@ -343,7 +344,8 @@ public sealed partial class V2rayRuntime
                 if (!apply)
                 {
                     PublishCoreUpdateProgress(coreType, "completed", true, true, wasRunning,
-                        check.Version.ToString(), check.Msg ?? "An update is available.", batch: true);
+                        check.Version.ToString(), check.Msg ?? "An update is available.", batch: true,
+                        messageKey: ApiMessageKeys.CoreUpdateAvailable);
                 }
             }
 
@@ -354,7 +356,8 @@ public sealed partial class V2rayRuntime
                 if (!apply)
                 {
                     PublishGeoUpdateProgress("completed", true, true,
-                        "GeoFiles will be downloaded, validated, and applied only when batch apply is enabled.", batch: true);
+                        "GeoFiles will be downloaded, validated, and applied only when batch apply is enabled.", batch: true,
+                        messageKey: ApiMessageKeys.GeoBatchApplyHint);
                 }
             }
 
@@ -373,14 +376,15 @@ public sealed partial class V2rayRuntime
                 else if (!webCheck.IsUpdateAvailable)
                 {
                     PublishWebUpdateProgress("completed", true, true, webCheck.Detail ?? "The Web application is up to date.",
-                        webCheck.Version, batch: true);
+                        webCheck.Version, batch: true, messageKey: ApiMessageKeys.WebBuildsUpToDate);
                 }
                 else if (!apply)
                 {
                     var detail = CanInstallWebUpdate()
                         ? "An update is available."
                         : $"An update is available; {GetWebUpdateInstallReasonKey()}";
-                    PublishWebUpdateProgress("completed", true, true, detail, webCheck.Version, batch: true);
+                    PublishWebUpdateProgress("completed", true, true, detail, webCheck.Version, batch: true,
+                        messageKey: ApiMessageKeys.CoreUpdateAvailable);
                 }
                 else if (!CanInstallWebUpdate())
                 {
@@ -1357,9 +1361,11 @@ public sealed partial class V2rayRuntime
         bool coreWasRunning,
         string? version,
         string? detail,
-        bool batch = false)
+        bool batch = false,
+        string? messageKey = null)
     {
-        var progress = new CoreUpdateProgressView(coreType.ToString(), phase, isComplete, success, coreWasRunning, version, detail, batch);
+        var progress = new CoreUpdateProgressView(coreType.ToString(), phase, isComplete, success, coreWasRunning,
+            version, detail, batch, MessageKey: messageKey);
         if (!_updateProgress.TryGetValue(coreType.ToString(), out var previous) || previous.Phase != phase)
         {
             AddLog("update", $"{coreType} update phase: {phase}");
@@ -1374,9 +1380,11 @@ public sealed partial class V2rayRuntime
         }
     }
 
-    private void PublishGeoUpdateProgress(string phase, bool isComplete, bool success, string? detail, bool batch = false)
+    private void PublishGeoUpdateProgress(string phase, bool isComplete, bool success, string? detail,
+        bool batch = false, string? messageKey = null)
     {
-        var progress = new CoreUpdateProgressView(GeoFilesUpdateTarget, phase, isComplete, success, false, null, detail, batch);
+        var progress = new CoreUpdateProgressView(GeoFilesUpdateTarget, phase, isComplete, success, false,
+            null, detail, batch, MessageKey: messageKey);
         if (!_updateProgress.TryGetValue(GeoFilesUpdateTarget, out var previous) || previous.Phase != phase)
         {
             AddLog("update", $"GeoFiles update phase: {phase}");

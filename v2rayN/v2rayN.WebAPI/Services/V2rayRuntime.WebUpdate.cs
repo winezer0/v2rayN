@@ -127,7 +127,8 @@ public sealed partial class V2rayRuntime
                 persisted.Version,
                 persisted.Detail,
                 false,
-                persisted.RollbackSucceeded);
+                persisted.RollbackSucceeded,
+                persisted.MessageKey);
             // In-flight persisted progress belongs to the detached helper. Caching
             // it as local progress would prevent subsequent reads of its result.
             if (progress.IsComplete)
@@ -748,10 +749,11 @@ public sealed partial class V2rayRuntime
         bool success,
         string? detail,
         string? version = null,
-        bool batch = false)
+        bool batch = false,
+        string? messageKey = null)
     {
         var progress = new CoreUpdateProgressView(WebUpdateTarget, phase, complete, success,
-            HasTrackedCoreProcesses, version, detail, batch);
+            HasTrackedCoreProcesses, version, detail, batch, MessageKey: messageKey);
         _updateProgress[WebUpdateTarget] = progress;
         _events.Publish("core-update-progress", progress);
         AddLog("update", $"v2rayN.WebAPI update phase: {phase}");

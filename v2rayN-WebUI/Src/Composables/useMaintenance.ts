@@ -21,7 +21,6 @@ export function useMaintenance(options: ApiServices & {
   const t = options.t
   const webdavForm = ref<Dict>({ url: '', userName: '', password: '', dirName: '' })
   const updateSettings = ref<Dict>({ targets: [], geoFilesSelected: true, checkPreReleaseCoreTypes: [], preRelease: false, useProxy: true })
-  const updateResults = ref<Record<string, Dict>>({})
   const updateProgress = ref<Record<string, Dict>>({})
   const geoUpdateSubmitting = ref(false)
   const webUpdateTargetType = () => webUpdateTargetName(updateSettings.value.webTarget)
@@ -60,11 +59,39 @@ export function useMaintenance(options: ApiServices & {
     if (typeof progress.coreType !== 'string') return
     const previous = updateProgress.value[progress.coreType]
     updateProgress.value = { ...updateProgress.value, [progress.coreType]: progress }
-    if (progress.isComplete && !progress.batch && progress.coreType !== 'GeoFiles' && !previous?.isComplete) {
+    if (!progress.isComplete || previous?.isComplete) return
+
+    const messageKey = typeof progress.messageKey === 'string' ? progress.messageKey : ''
+    if (messageKey) {
+      const coreNames: Record<string, string> = {
+        Xray: 'xray',
+        mihomo: 'mihomo',
+        sing_box: 'singBox',
+        v2rayN: 'v2rayN',
+      }
+      const target = coreNames[progress.coreType]
+        ? t(`maintenance.coreNames.${coreNames[progress.coreType]}`)
+        : progress.coreType
+      const version = typeof progress.version === 'string' ? progress.version : ''
+      const isAvailable = messageKey === 'maintenance.updateAvailableGeneric'
+      const message = messageKey === 'maintenance.updateAvailableGeneric' || messageKey === 'maintenance.upToDateGeneric'
+        ? version
+          ? t(isAvailable ? 'maintenance.updateTargetAvailable' : 'maintenance.updateTargetCurrent', { target, version })
+          : t(isAvailable ? 'maintenance.updateTargetAvailableNoVersion' : 'maintenance.updateTargetCurrentNoVersion', { target })
+        : options.translateKey(messageKey)
+      const isInformational = isAvailable || messageKey === 'maintenance.geoBatchApplyHint'
+      options.showNotice(message, isInformational ? 'info' : 'success')
+      return
+    }
+
+    if (!progress.batch && progress.coreType !== 'GeoFiles') {
       options.showNotice(
         t(progress.success ? 'maintenance.updateCompleted' : 'maintenance.updateFailed'),
         progress.success ? 'success' : 'error',
       )
+      if (!progress.success && progress.rollbackSucceeded !== null && progress.rollbackSucceeded !== undefined) {
+        options.showNotice(t(progress.rollbackSucceeded ? 'maintenance.webRollbackSucceeded' : 'maintenance.webRollbackFailed'), 'warning')
+      }
     }
   }
 
@@ -141,10 +168,10 @@ export function useMaintenance(options: ApiServices & {
       if (!await persistUpdateSettings(false)) return
       const result = await options.request(`/api/core-updates/${encodeURIComponent(coreType)}/check`)
       const check = result.data || {}
-      updateResults.value = { ...updateResults.value, [coreType]: check }
       options.showNotice(check.updateAvailable
         ? t('maintenance.updateAvailable', { version: check.version })
-        : check.isUpToDate ? t('maintenance.upToDateGeneric') : options.translateKey(result.messageKey))
+        : check.isUpToDate ? t('maintenance.upToDateGeneric') : options.translateKey(result.messageKey || 'maintenance.updateCheckFailed'),
+      check.updateAvailable ? 'info' : check.isUpToDate ? 'success' : 'error')
     } catch (error) { options.showError(error) }
   }
 
@@ -162,10 +189,13 @@ export function useMaintenance(options: ApiServices & {
       if (!await persistUpdateSettings(false)) return
       const result = await options.request('/api/web-updates/check')
       const check = result.data || {}
-      updateResults.value = { ...updateResults.value, [webUpdateTargetType()]: check }
-      options.showNotice(check.updateAvailable
+      const isUpToDate = !check.updateAvailable && result.messageKey === 'maintenance.upToDateGeneric'
+      const message = check.updateAvailable
         ? t('maintenance.updateAvailable', { version: check.latestVersion })
-        : check.detail || options.translateKey(result.messageKey), check.updateAvailable ? 'info' : 'success')
+        : isUpToDate
+          ? t('maintenance.webBuildsUpToDate')
+          : options.translateKey(result.messageKey || 'maintenance.updateCheckFailed')
+      options.showNotice(message, check.updateAvailable ? 'info' : isUpToDate ? 'success' : 'error')
       await loadMaintenance()
     } catch (error) { options.showError(error) }
   }
@@ -257,20 +287,19 @@ export function useMaintenance(options: ApiServices & {
   }
 
   const maintenancePageState = reactive({
-    updateSettings, updateResults, updateProgress, geoUpdateSubmitting,
+    updateSettings, updateProgress, geoUpdateSubmitting,
     operations: options.operations, status: options.status, webdavForm,
   })
 
   function reset() {
     webdavForm.value = { url: '', userName: '', password: '', dirName: '' }
     updateSettings.value = { targets: [], geoFilesSelected: true, checkPreReleaseCoreTypes: [], preRelease: false, useProxy: true }
-    updateResults.value = {}
     updateProgress.value = {}
     geoUpdateSubmitting.value = false
   }
 
   return {
-    webdavForm, updateSettings, updateResults, updateProgress, loadMaintenance, loadCoreUpdateProgress,
+    webdavForm, updateSettings, updateProgress, loadMaintenance, loadCoreUpdateProgress,
     recordCoreUpdateProgress, notifyCoreUpdateBatchComplete, notifyGeoUpdateComplete, maintenancePageState, reset,
     maintenancePageActions: {
       checkCoreUpdate, updateCore, checkWebUpdate, updateWeb, runSelectedUpdateBatch, saveUpdateSettings, setPreReleaseTarget, updateGeo, clearStatistics, saveWebdav,

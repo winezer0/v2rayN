@@ -236,7 +236,9 @@ public class ShadowsocksInboundSettingsTests
         var input = CreateInput(
             new ShadowsocksInboundSettingsInput(true, 10810, true, "aes-256-gcm", "secret"),
             allowLan: true,
-            newLanPort: true);
+            newLanPort: true,
+            user: "legacy-user",
+            pass: "legacy-password");
 
         var result = V2rayRuntime.ValidateInboundSettingsInput(input, currentInbound);
 
@@ -246,7 +248,9 @@ public class ShadowsocksInboundSettingsTests
     private static InboundSettingsInput CreateInput(
         ShadowsocksInboundSettingsInput shadowsocks,
         bool allowLan = false,
-        bool newLanPort = false) => new(
+        bool newLanPort = false,
+        string user = "",
+        string pass = "") => new(
             10808,
             false,
             true,
@@ -255,7 +259,7 @@ public class ShadowsocksInboundSettingsTests
             false,
             allowLan,
             newLanPort,
-            string.Empty,
-            string.Empty,
+            user,
+            pass,
             shadowsocks);
 }
