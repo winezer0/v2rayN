@@ -11,7 +11,18 @@ public class WebReleaseChannelTests
         await accepted.Should().BeTrue();
         await version.Should().BeEqualTo("7.25.3");
 
-        foreach (var legacy in new[] { "web-v7.25.3-web.1", "7.25.3-web.1", "v7.25.3", "7.25", "7.25.3.1", "", null })
+        var betaAccepted = WebReleaseChannel.TryParseReleaseTag("8.0.3-beta.1", out var betaVersion);
+        await betaAccepted.Should().BeTrue();
+        await betaVersion.Should().BeEqualTo("8.0.3-beta.1");
+
+        foreach (var prerelease in new[] { "7.25.3-dev", "7.25.3-web.1" })
+        {
+            var parsed = WebReleaseChannel.TryParseReleaseTag(prerelease, out var parsedVersion);
+            await parsed.Should().BeTrue();
+            await parsedVersion.Should().BeEqualTo(prerelease);
+        }
+
+        foreach (var legacy in new[] { "web-v7.25.3-web.1", "v7.25.3", "7.25", "7.25.3.1", "", null })
         {
             var parsed = WebReleaseChannel.TryParseReleaseTag(legacy, out var parsedVersion);
             await parsed.Should().BeFalse();
@@ -22,13 +33,13 @@ public class WebReleaseChannelTests
     [Test]
     public async Task ReleaseIndexUrlIsBuiltFromTheBuildRepository()
     {
-        await WebReleaseChannel.BuildReleaseIndexUrl("2dust/v2rayN")
-            .Should().BeEqualTo("https://api.github.com/repos/2dust/v2rayN/releases?per_page=100");
-        await WebReleaseChannel.DefaultRepository.Should().BeEqualTo("2dust/v2rayN");
+        await WebReleaseChannel.BuildReleaseIndexUrl("winezer0/v2rayN")
+            .Should().BeEqualTo("https://api.github.com/repos/winezer0/v2rayN/releases?per_page=100");
+        await WebReleaseChannel.DefaultRepository.Should().BeEqualTo("winezer0/v2rayN");
 
         var rejected = false;
         try
-        { _ = WebReleaseChannel.BuildReleaseIndexUrl("2dust/v2rayN/../../evil"); }
+        { _ = WebReleaseChannel.BuildReleaseIndexUrl("winezer0/v2rayN/../../evil"); }
         catch (ArgumentException) { rejected = true; }
         await rejected.Should().BeTrue();
         await WebReleaseChannel.IsValidRepository("community-fork/v2rayN").Should().BeTrue();
@@ -38,7 +49,7 @@ public class WebReleaseChannelTests
     [Test]
     public async Task TrustedAssetUrlsMustUseTheBuildRepositoryTagAndAsset()
     {
-        var repository = "2dust/v2rayN";
+        var repository = "winezer0/v2rayN";
         var tag = "7.25.3";
         var asset = "v2rayN-linux-64-WebAPI-update.zip";
         var trusted = $"https://github.com/{repository}/releases/download/{tag}/{asset}";
@@ -47,13 +58,13 @@ public class WebReleaseChannelTests
         // A build must not accept the same asset from another repository.
         await WebReleaseChannel.IsTrustedAssetUrl(trusted.Replace(repository, "another-owner/v2rayN", StringComparison.Ordinal),
             repository, tag, asset).Should().BeFalse();
-        await WebReleaseChannel.IsTrustedAssetUrl("http://github.com/2dust/v2rayN/releases/download/7.25.3/" + asset,
+        await WebReleaseChannel.IsTrustedAssetUrl("http://github.com/winezer0/v2rayN/releases/download/7.25.3/" + asset,
             repository, tag, asset).Should().BeFalse();
-        await WebReleaseChannel.IsTrustedAssetUrl("https://example.com/2dust/v2rayN/releases/download/7.25.3/" + asset,
+        await WebReleaseChannel.IsTrustedAssetUrl("https://example.com/winezer0/v2rayN/releases/download/7.25.3/" + asset,
             repository, tag, asset).Should().BeFalse();
         await WebReleaseChannel.IsTrustedAssetUrl(trusted, repository, "7.25.4", asset).Should().BeFalse();
         await WebReleaseChannel.IsTrustedAssetUrl(trusted, repository, tag, "WebAPI-update.json").Should().BeFalse();
-        await WebReleaseChannel.IsTrustedAssetUrl("https://github.com/2dust/v2rayN/releases/download/7.25.3/sub/" + asset,
+        await WebReleaseChannel.IsTrustedAssetUrl("https://github.com/winezer0/v2rayN/releases/download/7.25.3/sub/" + asset,
             repository, tag, asset).Should().BeFalse();
         await WebReleaseChannel.IsTrustedAssetUrl(null, repository, tag, asset).Should().BeFalse();
     }

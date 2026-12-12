@@ -145,6 +145,15 @@ public class CoreConfigClashService(Config config, bool isTunEnabled)
             //    }
             //}
 
+            // Apply managed listeners after mixins so the saved security settings
+            // describe the listeners that are actually started.
+            var managedInbound = config.Inbound.First();
+            if (node.PreSocksPort is > 0 and <= 65535)
+            {
+                // The front Core owns user-facing listeners in a pre-SOCKS chain.
+                managedInbound = new InItem { LocalPort = node.PreSocksPort.Value, UdpEnabled = managedInbound.UdpEnabled };
+            }
+            MihomoInboundService.Apply(fileContent, managedInbound);
             var txtFileNew = YamlUtils.ToYaml(fileContent).Replace(tagYamlStr2, tagYamlStr3);
             //foreach (var (realityOptions, shortId) in originalRealityShortIds)
             //{

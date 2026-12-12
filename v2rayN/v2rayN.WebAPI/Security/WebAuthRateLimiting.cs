@@ -8,6 +8,7 @@ public static class WebAuthRateLimiting
 {
     public const string LoginPolicy = "WebAPI-auth-login";
     public const string SetupPolicy = "WebAPI-auth-setup";
+    public const string LocalSessionPolicy = "WebAPI-auth-local-session";
 
     public static void Configure(RateLimiterOptions options)
     {
@@ -23,6 +24,7 @@ public static class WebAuthRateLimiting
         };
         options.AddPolicy(LoginPolicy, context => CreateIpPartition(context, permitLimit: 5));
         options.AddPolicy(SetupPolicy, context => CreateIpPartition(context, permitLimit: 10));
+        options.AddPolicy(LocalSessionPolicy, context => CreateIpPartition(context, permitLimit: 10));
     }
 
     private static RateLimitPartition<string> CreateIpPartition(HttpContext context, int permitLimit) =>

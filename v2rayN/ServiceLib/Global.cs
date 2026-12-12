@@ -276,6 +276,16 @@ public class Global
         "zero"
     ];
 
+    public static readonly List<string> SsInboundMethods =
+    [
+        "aes-256-gcm",
+        "aes-128-gcm",
+        "chacha20-ietf-poly1305",
+        "2022-blake3-aes-128-gcm",
+        "2022-blake3-aes-256-gcm",
+        "2022-blake3-chacha20-poly1305",
+    ];
+
     public static readonly List<string> SsSecurities =
     [
         "aes-256-gcm",
@@ -583,6 +593,7 @@ public class Global
         "socks",
         "socks2",
         "socks3",
+        "shadowsocks",
         "dns-module"
     ];
 
@@ -709,7 +720,7 @@ public class Global
         { ECoreType.overtls, "ShadowsocksR-Live/overtls" },
         { ECoreType.shadowquic, "spongebob888/shadowquic" },
         { ECoreType.mieru, "enfein/mieru" },
-        { ECoreType.v2rayN, "2dust/v2rayN" },
+        { ECoreType.v2rayN, "winezer0/v2rayN" },
     };
 
     public static readonly List<string> OtherGeoUrls =

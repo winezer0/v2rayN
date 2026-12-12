@@ -90,6 +90,9 @@ public partial class CoreConfigV2rayService
             {
                 return;
             }
+            userRule.inboundTag = InboundRouteTagHelper.ExpandForShadowsocks(
+                userRule.inboundTag,
+                _config.Inbound.First());
             userRule.outboundTag = GenRoutingUserRuleOutbound(userRule.outboundTag ?? Global.ProxyTag);
 
             if (userRule.port.IsNullOrEmpty())

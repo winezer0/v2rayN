@@ -6,7 +6,6 @@ public partial class CoreConfigSingboxService
     {
         try
         {
-            var listen = "0.0.0.0";
             var listenPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
             var isUsingLocalMixedPort = _node.Address == Global.Loopback && _node.Port == listenPort;
             _coreConfig.inbounds = [];
@@ -24,31 +23,25 @@ public partial class CoreConfigSingboxService
                 var inboundConf = _config.Inbound.First();
                 inbound.listen_port = listenPort;
 
-                if (inboundConf.SecondLocalPortEnabled)
+                var additional = MixedInboundConfiguration.Get(inboundConf);
+                inbound.listen = MixedInboundConfiguration.LocalAddress(inboundConf);
+                if (inboundConf.LocalMixedAuthentication is { Enabled: true } localAuth)
+                    inbound.users = [new() { username = localAuth.User, password = localAuth.Password }];
+                if (additional is { Enabled: true })
                 {
-                    var inbound2 = BuildInbound(inbound, EInboundProtocol.socks2, true);
-                    _coreConfig.inbounds.Add(inbound2);
+                    var extra = BuildInbound(inbound, EInboundProtocol.socks, true);
+                    extra.tag = additional.RoutingTag;
+                    extra.listen_port = additional.Port;
+                    extra.listen = additional.AllowLANConn ? "0.0.0.0" : Global.Loopback;
+                    extra.users = null;
+                    if (additional.AuthenticationEnabled)
+                    {
+                        extra.users = [new() { username = additional.User, password = additional.Password }];
+                    }
+                    _coreConfig.inbounds.Add(extra);
                 }
 
-                if (inboundConf.AllowLANConn)
-                {
-                    if (inboundConf.NewPort4LAN)
-                    {
-                        var inbound3 = BuildInbound(inbound, EInboundProtocol.socks3, true);
-                        inbound3.listen = listen;
-                        _coreConfig.inbounds.Add(inbound3);
-
-                        //auth
-                        if (inboundConf.User.IsNotEmpty() && inboundConf.Pass.IsNotEmpty())
-                        {
-                            inbound3.users = new() { new() { username = inboundConf.User, password = inboundConf.Pass } };
-                        }
-                    }
-                    else
-                    {
-                        inbound.listen = listen;
-                    }
-                }
+                AddShadowsocksInbound(inboundConf);
             }
 
             if (context.IsTunEnabled)
@@ -88,6 +81,26 @@ public partial class CoreConfigSingboxService
         {
             Logging.SaveLog(_tag, ex);
         }
+    }
+
+    private void AddShadowsocksInbound(InItem inboundConf)
+    {
+        var shadowsocks = inboundConf.ShadowsocksInbound;
+        if (shadowsocks?.Enabled != true)
+        {
+            return;
+        }
+
+        _coreConfig.inbounds.Add(new Inbound4Sbox
+        {
+            type = InboundRouteTagHelper.ShadowsocksTag,
+            tag = InboundRouteTagHelper.ShadowsocksTag,
+            listen = shadowsocks.AllowLANConn ? "0.0.0.0" : Global.Loopback,
+            listen_port = shadowsocks.Port,
+            method = shadowsocks.Method,
+            password = shadowsocks.Password,
+            network = shadowsocks.UdpEnabled ? null : "tcp",
+        });
     }
 
     private Inbound4Sbox BuildInbound(Inbound4Sbox inItem, EInboundProtocol protocol, bool bSocks)

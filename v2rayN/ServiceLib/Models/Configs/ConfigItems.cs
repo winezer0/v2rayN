@@ -34,6 +34,40 @@ public class InItem
     public string User { get; set; }
     public string Pass { get; set; }
     public bool SecondLocalPortEnabled { get; set; }
+    // Null means a legacy configuration still needs migration.
+    public AdditionalMixedInboundItem? AdditionalMixedInbound { get; set; }
+    public MixedInboundAuthenticationItem LocalMixedAuthentication { get; set; } = new();
+    public ShadowsocksInboundItem ShadowsocksInbound { get; set; } = new();
+}
+
+public class MixedInboundAuthenticationItem
+{
+    public bool Enabled { get; set; }
+    public string User { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+}
+
+public class AdditionalMixedInboundItem
+{
+    public bool Enabled { get; set; }
+    public int Port { get; set; }
+    public bool AllowLANConn { get; set; }
+    public bool UdpEnabled { get; set; } = true;
+    public bool AuthenticationEnabled { get; set; } = true;
+    public string User { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    // Preserve inbound-specific rules when migrating either old listener.
+    public string RoutingTag { get; set; } = "socks3";
+}
+
+public class ShadowsocksInboundItem
+{
+    public bool Enabled { get; set; }
+    public int Port { get; set; }
+    public bool AllowLANConn { get; set; }
+    public bool UdpEnabled { get; set; } = true;
+    public string Method { get; set; } = "chacha20-ietf-poly1305";
+    public string Password { get; set; } = string.Empty;
 }
 
 public class KcpItem

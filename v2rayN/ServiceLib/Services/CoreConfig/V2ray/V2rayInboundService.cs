@@ -6,7 +6,6 @@ public partial class CoreConfigV2rayService
     {
         try
         {
-            var listen = "0.0.0.0";
             var listenPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
             _coreConfig.inbounds = [];
             var inboundConf = _config.Inbound.First();
@@ -17,40 +16,29 @@ public partial class CoreConfigV2rayService
             {
                 _coreConfig.inbounds.Add(inbound);
 
-                if (inboundConf.SecondLocalPortEnabled)
+                var additional = MixedInboundConfiguration.Get(inboundConf);
+                inbound.listen = MixedInboundConfiguration.LocalAddress(inboundConf);
+                if (inboundConf.LocalMixedAuthentication is { Enabled: true } localAuth)
                 {
-                    var inbound2 = BuildInbound(inboundConf, EInboundProtocol.socks2, true);
-                    _coreConfig.inbounds.Add(inbound2);
+                    inbound.settings.auth = "password";
+                    inbound.settings.accounts = [new() { user = localAuth.User, pass = localAuth.Password }];
+                }
+                if (additional is { Enabled: true })
+                {
+                    var extra = BuildInbound(inboundConf, EInboundProtocol.socks, true);
+                    extra.tag = additional.RoutingTag;
+                    extra.port = additional.Port;
+                    extra.listen = additional.AllowLANConn ? "0.0.0.0" : Global.Loopback;
+                    extra.settings.udp = additional.UdpEnabled;
+                    if (additional.AuthenticationEnabled)
+                    {
+                        extra.settings.auth = "password";
+                        extra.settings.accounts = [new() { user = additional.User, pass = additional.Password }];
+                    }
+                    _coreConfig.inbounds.Add(extra);
                 }
 
-                if (inboundConf.AllowLANConn)
-                {
-                    if (inboundConf.NewPort4LAN)
-                    {
-                        var inbound3 = BuildInbound(inboundConf, EInboundProtocol.socks3, true);
-                        inbound3.listen = listen;
-                        _coreConfig.inbounds.Add(inbound3);
-
-                        // auth
-                        if (inboundConf.User.IsNotEmpty() && inboundConf.Pass.IsNotEmpty())
-                        {
-                            inbound3.settings.auth = "password";
-                            inbound3.settings.accounts =
-                            [
-                                new()
-                                {
-                                    user = inboundConf.User,
-                                    pass = inboundConf.Pass,
-                                },
-
-                            ];
-                        }
-                    }
-                    else
-                    {
-                        inbound.listen = listen;
-                    }
-                }
+                AddShadowsocksInbound(inboundConf);
             }
 
             if (context.IsTunEnabled)
@@ -145,6 +133,28 @@ public partial class CoreConfigV2rayService
         {
             Logging.SaveLog(_tag, ex);
         }
+    }
+
+    private void AddShadowsocksInbound(InItem inboundConf)
+    {
+        var shadowsocks = inboundConf.ShadowsocksInbound;
+        if (shadowsocks?.Enabled != true)
+        {
+            return;
+        }
+
+        var inbound = BuildInbound(inboundConf, EInboundProtocol.socks, true);
+        inbound.tag = InboundRouteTagHelper.ShadowsocksTag;
+        inbound.port = shadowsocks.Port;
+        inbound.listen = shadowsocks.AllowLANConn ? "0.0.0.0" : Global.Loopback;
+        inbound.protocol = InboundRouteTagHelper.ShadowsocksTag;
+        inbound.settings = new Inboundsettings4Ray
+        {
+            method = shadowsocks.Method,
+            password = shadowsocks.Password,
+            network = shadowsocks.UdpEnabled ? "tcp,udp" : "tcp",
+        };
+        _coreConfig.inbounds.Add(inbound);
     }
 
     private Inbounds4Ray BuildInbound(InItem inItem, EInboundProtocol protocol, bool bSocks)

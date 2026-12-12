@@ -26,23 +26,34 @@ public sealed class WebSessionAuthenticationMiddleware(RequestDelegate next)
             || path == "/api/health"
             || path == "/api/setup/status"
             || path == "/api/setup"
-            || path == "/api/auth/login")
+            || path == "/api/auth/login"
+            || path == "/api/auth/local-session")
         {
             await next(context);
             return;
         }
 
         var presentedToken = WebSessionService.ExtractPresentedToken(context);
-        var authenticated = path == "/api/auth/sse-ticket"
-            ? sessions.TryValidateWithoutRenewal(presentedToken, out _)
-            : sessions.TryValidateAndRenew(presentedToken, out _);
-        if (!authenticated)
+        var isSseTicketRequest = path == "/api/auth/sse-ticket";
+        if (!sessions.TryValidateWithoutRenewal(presentedToken, out var session)
+            || session is null)
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             await context.Response.WriteAsJsonAsync(
                 ApiEnvelope<object>.Fail("unauthorized", ApiMessageKeys.CommonUnauthorized));
             return;
         }
+
+        if (!isSseTicketRequest
+            && (!sessions.TryValidateAndRenew(presentedToken, out session) || session is null))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(
+                ApiEnvelope<object>.Fail("unauthorized", ApiMessageKeys.CommonUnauthorized));
+            return;
+        }
+
+        context.Items[WebSessionService.SessionSnapshotContextKey] = session;
 
         await next(context);
     }

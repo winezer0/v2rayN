@@ -137,6 +137,24 @@ public static class WebApiEndpoints
     private static void MapSettings(WebApplication app)
     {
         app.MapGet("/api/settings", async (V2rayRuntime runtime) => ApiReplies.Ok(await runtime.GetSettingsAsync(), "settings.loaded"));
+        app.MapGet("/api/settings/inbound/shadowsocks/share-options", async (V2rayRuntime runtime, CancellationToken cancellationToken) =>
+            ApiReplies.Ok(await runtime.GetShadowsocksInboundShareOptionsAsync(cancellationToken)));
+        app.MapPost("/api/settings/inbound/shadowsocks/share", async (InboundShareInput input, V2rayRuntime runtime, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var result = await runtime.CreateShadowsocksInboundShareAsync(input, cancellationToken);
+            return Results.Json(result, statusCode: result.Success ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
+        });
+        app.MapGet("/api/settings/inbound/mixed/{kind}/share-options", async (string kind, V2rayRuntime runtime, CancellationToken cancellationToken) =>
+            kind is "local" or "additional-mixed"
+                ? ApiReplies.Ok(await runtime.GetMixedInboundShareOptionsAsync(kind, cancellationToken))
+                : Results.NotFound());
+        app.MapPost("/api/settings/inbound/mixed/{kind}/share", async (string kind, InboundShareInput input, V2rayRuntime runtime, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var result = await runtime.CreateMixedInboundShareAsync(kind, input, cancellationToken);
+            return Results.Json(result, statusCode: result.Success ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
+        });
         app.MapPut("/api/settings/apply", async (SettingsApplyInput input, V2rayRuntime runtime) =>
             ApiReplies.Operation(await runtime.ApplySettingsAsync(input)));
         app.MapPut("/api/settings/inbound", async (InboundSettingsInput input, V2rayRuntime runtime) =>

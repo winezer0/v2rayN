@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+on_error() {
+  status=$?
+  trap - ERR
+  printf 'Full ZIP runtime smoke failed at line %s: %s (exit %s)\n' "$1" "$2" "$status" >&2
+  exit "$status"
+}
+trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
+
 archive="${1:?Usage: test-full-zip-runtime.sh <v2rayN-linux-64-WebAPI.zip>}"
 archive="$(realpath "$archive")"
 test -s "$archive"
@@ -32,6 +40,9 @@ unzip -q "$archive" -d "$install_dir"
 executable="$install_dir/v2rayN.WebAPI"
 test -x "$executable"
 test -s "$install_dir/.env.example"
+test -x "$install_dir/bin/xray/xray"
+test -x "$install_dir/bin/sing_box/sing-box"
+test -x "$install_dir/bin/mihomo/mihomo"
 expected_version="$(python3 - "$archive" <<'PY'
 import json
 import sys
@@ -120,8 +131,10 @@ grep -Fq '<title>v2rayN Web</title>' "$temporary/webui-index.html"
 ui_script="$(python3 -c 'import re,sys; html=open(sys.argv[1], encoding="utf-8").read(); match=re.search(r"src=\"(\./assets/[^\"]+\.js)\"", html); assert match, "built WebUI script is missing"; print(match.group(1))' "$temporary/webui-index.html")"
 curl --noproxy '*' --silent --show-error --fail "$ui_url/${ui_script#./}" -o "$temporary/webui.js"
 test -s "$temporary/webui.js"
-curl --noproxy '*' --silent --show-error --fail -D "$temporary/webui-config.headers" -o /dev/null "$ui_url/webui-config.js"
-grep -Fiq 'Cache-Control: no-store' "$temporary/webui-config.headers"
+if grep -Fq 'webui-config.js' "$temporary/webui-index.html"; then
+  echo "The WebUI must use same-origin API routes without a runtime endpoint manifest." >&2
+  exit 1
+fi
 grep -Fiq 'X-v2rayn-WebAPI-instance-pid:' "$temporary/health.headers"
 grep -Fiq "X-v2rayn-WebAPI-version: $expected_version" "$temporary/health.headers"
 grep -Fiq 'X-v2rayn-WebAPI-core-state: stopped' "$temporary/health.headers"
@@ -143,7 +156,7 @@ print(response["data"]["token"])
 PY
 )"
 curl --noproxy '*' --silent --show-error --fail \
-  -H "Authorization: Bearer $session_token" \
+  -H "X-Session-Token: $session_token" \
   "http://127.0.0.1:$port/api/status" >"$temporary/status.json"
 python3 - "$temporary/status.json" <<'PY'
 import json
@@ -154,6 +167,7 @@ with open(sys.argv[1], encoding="utf-8") as handle:
 status = response["data"]
 assert response["success"] is True, response
 assert status["coreRunning"] is False, status
+assert status["xrayAvailable"] is True, status
 assert status["runtimeState"] == "stopped", status
 assert not status["coreProcessIds"], status
 PY

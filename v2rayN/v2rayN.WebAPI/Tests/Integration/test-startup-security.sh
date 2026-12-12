@@ -420,7 +420,7 @@ print(response["token"])
 PY
 )"
 curl --silent --show-error --fail \
-  -H "Authorization: Bearer $session_token" \
+  -H "X-Session-Token: $session_token" \
   "$native_url/api/status" >"$temporary/native-status.json"
 python3 - "$temporary/native-status.json" <<'PY'
 import json
@@ -497,7 +497,7 @@ assert response["success"] is True, response
 print(response["data"]["token"])
 PY
 )"
-  curl --silent --show-error --fail -H "Authorization: Bearer $session_token" \
+  curl --silent --show-error --fail -H "X-Session-Token: $session_token" \
     "$url/api/status" >"$temporary/$deployment-dotenv-status.json"
   python3 - "$temporary/$deployment-dotenv-status.json" <<'PY'
 import json
@@ -552,7 +552,7 @@ assert response["success"] is True, response
 print(response["data"]["token"])
 PY
 )"
-  curl --silent --show-error --fail -H "Authorization: Bearer $session_token" \
+  curl --silent --show-error --fail -H "X-Session-Token: $session_token" \
     "$url/api/status" >"$temporary/systemd-priority-status.json"
   python3 - "$temporary/systemd-priority-status.json" <<'PY'
 import json

@@ -240,7 +240,7 @@ function Invoke-WebApiJson {
 
     $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::new($Method), "$Url$Path")
     if ($Token) {
-        $request.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $Token)
+        $request.Headers.Add('X-Session-Token', $Token)
     }
     if ($UploadPath) {
         $multipart = [System.Net.Http.MultipartFormDataContent]::new()
@@ -279,7 +279,7 @@ function Get-WebApiSessionToken {
 function Download-TestBackup {
     param([System.Net.Http.HttpClient]$Client, [string]$Url, [string]$Token, [string]$Path)
     $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, "$Url/api/backup/download")
-    $request.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $Token)
+    $request.Headers.Add('X-Session-Token', $Token)
     try {
         $response = $Client.SendAsync($request).GetAwaiter().GetResult()
         try {

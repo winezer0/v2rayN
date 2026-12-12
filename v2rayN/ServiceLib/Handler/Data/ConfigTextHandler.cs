@@ -79,6 +79,11 @@ public static class ConfigTextHandler
             }
         }
 
+        foreach (var inbound in config.Inbound)
+        {
+            ServiceLib.Services.CoreConfig.MixedInboundConfiguration.Migrate(inbound);
+        }
+
         config.RoutingBasicItem ??= new();
         if (config.RoutingBasicItem.DomainStrategy.IsNullOrEmpty())
         {

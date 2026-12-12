@@ -146,7 +146,7 @@ PY
 )"
 
   curl --noproxy '*' "${curl_tls[@]}" --silent --show-error --fail \
-    -H "Authorization: Bearer $token" \
+    -H "X-Session-Token: $token" \
     "$url/api/backup/download" -o "$case_root/backup.zip"
   python3 - "$case_root/backup.zip" <<'PY'
 from pathlib import Path
@@ -168,7 +168,7 @@ PY
     return 1
   }
   curl --noproxy '*' "${curl_tls[@]}" --silent --show-error \
-    -H "Authorization: Bearer $token" \
+    -H "X-Session-Token: $token" \
     "$url/api/status" >"$case_root/status-before.json"
   python3 - "$case_root/status-before.json" <<'PY'
 import json, sys
@@ -188,7 +188,7 @@ PY
   local status response_key
   status="$(curl --noproxy '*' "${curl_tls[@]}" --silent --show-error \
     -o "$case_root/restore.json" -w '%{http_code}' \
-    -H "Authorization: Bearer $token" \
+    -H "X-Session-Token: $token" \
     -F "file=@$case_root/backup.zip;type=application/zip" \
     "$url/api/backup/restore")"
   response_key="$(python3 - "$case_root/restore.json" <<'PY'

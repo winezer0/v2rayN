@@ -23,6 +23,7 @@ public class WebAuthRateLimitTests
         builder.Services.AddRateLimiter(WebAuthRateLimiting.Configure);
         builder.Services.AddSingleton(new WebAuthService(Path.Combine(directory.Path, "web-auth.json"), null));
         builder.Services.AddSingleton(sessions);
+        builder.Services.AddSingleton(new WebLocalAuthPolicy(null));
 
         await using var app = builder.Build();
         app.UseRouting();

@@ -21,6 +21,138 @@ public class WebAuthEndpointTests
     private const string ManagementKey = "test-management-key-2026";
 
     [Test]
+    public async Task LocalSessionIsOptInAndUsesNormalSessionAuthorizationAfterIssuance()
+    {
+        using var directory = new TemporaryDirectory();
+        using var sessions = new WebSessionService();
+        await using var api = await ApiHarness.StartAsync(
+            new WebAuthService(Path.Combine(directory.Path, "web-auth.json"), null),
+            sessions,
+            localAuthEnabled: true);
+        var origin = api.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+
+        using var missingOrigin = await api.Client.PostAsync("/api/auth/local-session", content: null);
+        await (missingOrigin.StatusCode == HttpStatusCode.Forbidden).Should().BeTrue();
+
+        using var issueRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/local-session");
+        issueRequest.Headers.Add("Origin", origin);
+        using var issued = await api.Client.SendAsync(issueRequest);
+        await (issued.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+        using var issuedDocument = JsonDocument.Parse(await issued.Content.ReadAsStringAsync());
+        var token = issuedDocument.RootElement.GetProperty("data").GetProperty("token").GetString()!;
+        await sessions.TryValidateWithoutRenewal(token, out _).Should().BeTrue();
+
+        using var localRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        localRequest.Headers.Add(WebSessionService.SessionTokenHeader, token);
+        using var localResponse = await api.Client.SendAsync(localRequest);
+        await (localResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+
+        using var remoteHostRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        remoteHostRequest.Headers.Add(WebSessionService.SessionTokenHeader, token);
+        remoteHostRequest.Headers.Host = "attacker.example";
+        using var remoteHostResponse = await api.Client.SendAsync(remoteHostRequest);
+        await (remoteHostResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+
+        using var forwardedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        forwardedRequest.Headers.Add(WebSessionService.SessionTokenHeader, token);
+        forwardedRequest.Headers.Add("X-Forwarded-For", "127.0.0.1");
+        using var forwardedResponse = await api.Client.SendAsync(forwardedRequest);
+        await (forwardedResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+
+        using var forwardedTicketRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sse-ticket");
+        forwardedTicketRequest.Headers.Add(WebSessionService.SessionTokenHeader, token);
+        forwardedTicketRequest.Headers.Add("Origin", origin);
+        forwardedTicketRequest.Headers.Add("Via", "1.1 acceptance-proxy");
+        using var forwardedTicketResponse = await api.Client.SendAsync(forwardedTicketRequest);
+        await (forwardedTicketResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+        using var ticketDocument = JsonDocument.Parse(await forwardedTicketResponse.Content.ReadAsStringAsync());
+        var ticket = ticketDocument.RootElement.GetProperty("data").GetProperty("ticket").GetString()!;
+
+        using var forwardedEvents = new HttpRequestMessage(HttpMethod.Get, $"/api/events?sse_ticket={Uri.EscapeDataString(ticket)}");
+        forwardedEvents.Headers.Add("Forwarded", "for=127.0.0.1");
+        using var streamTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var eventsResponseTask = api.Client.SendAsync(
+            forwardedEvents,
+            HttpCompletionOption.ResponseHeadersRead,
+            streamTimeout.Token);
+        for (var attempt = 0; attempt < 50 && !eventsResponseTask.IsCompleted; attempt++)
+        {
+            api.Events.Publish("acceptance", new { authenticated = true });
+            await Task.Delay(10);
+        }
+        using var forwardedEventsResponse = await eventsResponseTask.WaitAsync(TimeSpan.FromSeconds(5));
+        await (forwardedEventsResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+        await forwardedEventsResponse.Content.Headers.ContentType!.MediaType.Should().BeEqualTo("text/event-stream");
+    }
+
+    [Test]
+    public async Task LocalSessionEndpointRemainsDisabledUnlessConfigured()
+    {
+        using var directory = new TemporaryDirectory();
+        using var sessions = new WebSessionService();
+        await using var api = await ApiHarness.StartAsync(
+            new WebAuthService(Path.Combine(directory.Path, "web-auth.json"), null),
+            sessions);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/local-session");
+        request.Headers.Add("Origin", api.Client.BaseAddress!.GetLeftPart(UriPartial.Authority));
+
+        using var response = await api.Client.SendAsync(request);
+
+        await (response.StatusCode == HttpStatusCode.Forbidden).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task SseHeartbeatUsesTheSessionWithoutAnExtraPeerRestriction()
+    {
+        using var sessions = new WebSessionService();
+        var token = sessions.CreateSession();
+        await sessions.TryValidateWithoutRenewal(token.Token, out var session).Should().BeTrue();
+
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        context.Request.Scheme = "http";
+        context.Request.Host = new HostString("localhost", 5080);
+        context.Request.Headers.Origin = "http://localhost:5080";
+        context.Response.Body = new MemoryStream();
+        var localHeartbeat = await WebApiEndpoints.TryWriteSseHeartbeatAsync(
+            context, sessions, session!, CancellationToken.None);
+        await localHeartbeat.Should().BeTrue();
+
+        context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.25");
+        context.Request.Host = new HostString("remote.example", 5080);
+        context.Request.Headers["X-Forwarded-For"] = "127.0.0.1";
+        var remoteHeartbeat = await WebApiEndpoints.TryWriteSseHeartbeatAsync(
+            context, sessions, session!, CancellationToken.None);
+        await remoteHeartbeat.Should().BeTrue();
+    }
+
+    [Test]
+    public async Task LocalPasswordlessSessionUsesNormalRenewalAfterIssuance()
+    {
+        using var directory = new TemporaryDirectory();
+        var startedAt = DateTimeOffset.Parse("2026-12-12T00:00:00Z");
+        var time = new ManualTimeProvider(startedAt);
+        using var sessions = new WebSessionService(time);
+        await using var api = await ApiHarness.StartAsync(
+            new WebAuthService(Path.Combine(directory.Path, "web-auth.json"), null),
+            sessions,
+            localAuthEnabled: true);
+        var session = sessions.CreateSession();
+        await sessions.TryValidateWithoutRenewal(session.Token, out _).Should().BeTrue();
+        time.Advance(TimeSpan.FromDays(1));
+
+        using var authenticatedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        authenticatedRequest.Headers.Add(WebSessionService.SessionTokenHeader, session.Token);
+        authenticatedRequest.Headers.Add("X-Forwarded-For", "198.51.100.20");
+        using var authenticatedResponse = await api.Client.SendAsync(authenticatedRequest);
+        await (authenticatedResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+
+        await sessions.TryValidateWithoutRenewal(session.Token, out var renewed).Should().BeTrue();
+        await (renewed!.LastSeenAt == time.GetUtcNow()).Should().BeTrue();
+        await (renewed.ExpiresAt == time.GetUtcNow() + WebSessionService.SlidingLifetime).Should().BeTrue();
+    }
+
+    [Test]
     public async Task EnvironmentManagementKeyLogsInAndOnlyTheReturnedSessionAuthenticates()
     {
         using var directory = new TemporaryDirectory();
@@ -42,17 +174,22 @@ public class WebAuthEndpointTests
         await (loginDocument.RootElement.GetProperty("data").GetProperty("expiresAt").GetDateTimeOffset() > DateTimeOffset.UtcNow).Should().BeTrue();
 
         using var sessionRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        sessionRequest.Headers.Authorization = new("Bearer", sessionToken);
+        sessionRequest.Headers.Add(WebSessionService.SessionTokenHeader, sessionToken);
         using var sessionResponse = await api.Client.SendAsync(sessionRequest);
         await (sessionResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
 
+        using var legacyBearerRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        legacyBearerRequest.Headers.Authorization = new("Bearer", sessionToken);
+        using var legacyBearerResponse = await api.Client.SendAsync(legacyBearerRequest);
+        await (legacyBearerResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
+
         using var managementKeyRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        managementKeyRequest.Headers.Authorization = new("Bearer", ManagementKey);
+        managementKeyRequest.Headers.Add(WebSessionService.SessionTokenHeader, ManagementKey);
         using var managementKeyResponse = await api.Client.SendAsync(managementKeyRequest);
         await (managementKeyResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
 
         using var managementTicketRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sse-ticket");
-        managementTicketRequest.Headers.Authorization = new("Bearer", ManagementKey);
+        managementTicketRequest.Headers.Add(WebSessionService.SessionTokenHeader, ManagementKey);
         using var managementTicketResponse = await api.Client.SendAsync(managementTicketRequest);
         await (managementTicketResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
 
@@ -65,6 +202,51 @@ public class WebAuthEndpointTests
             $"/api/events?access_token={Uri.EscapeDataString(sessionToken)}",
             HttpCompletionOption.ResponseHeadersRead);
         await (legacySessionUrl.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task RemoteRequestUsesBasicAuthorizationAndSeparateSessionHeader()
+    {
+        using var directory = new TemporaryDirectory();
+        using var sessions = new WebSessionService();
+        var basicPassword = "two-factor-test-password";
+        await using var api = await ApiHarness.StartAsync(
+            new WebAuthService(Path.Combine(directory.Path, "web-auth.json"), ManagementKey),
+            sessions,
+            basicAuth: new WebUiBasicAuthPolicy("true", "remote-admin", basicPassword));
+        var basic = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"remote-admin:{basicPassword}")));
+
+        using var blockedLogin = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { key = ManagementKey }),
+        };
+        using var blockedResponse = await api.Client.SendAsync(blockedLogin);
+        await (blockedResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
+        await blockedResponse.Headers.WwwAuthenticate.Any(value => value.Scheme == "Basic").Should().BeTrue();
+
+        using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { key = ManagementKey }),
+        };
+        login.Headers.Authorization = basic;
+        using var loginResponse = await api.Client.SendAsync(login);
+        await (loginResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
+        using var loginDocument = JsonDocument.Parse(await loginResponse.Content.ReadAsStringAsync());
+        var token = loginDocument.RootElement.GetProperty("data").GetProperty("token").GetString()!;
+
+        using var sessionOnly = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        sessionOnly.Headers.Add(WebSessionService.SessionTokenHeader, token);
+        using var sessionOnlyResponse = await api.Client.SendAsync(sessionOnly);
+        await (sessionOnlyResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
+        await sessionOnlyResponse.Headers.WwwAuthenticate.Any(value => value.Scheme == "Basic").Should().BeTrue();
+
+        using var bothCredentials = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
+        bothCredentials.Headers.Authorization = basic;
+        bothCredentials.Headers.Add(WebSessionService.SessionTokenHeader, token);
+        using var authorized = await api.Client.SendAsync(bothCredentials);
+        await (authorized.StatusCode == HttpStatusCode.OK).Should().BeTrue();
     }
 
     [Test]
@@ -98,7 +280,7 @@ public class WebAuthEndpointTests
         using var loginDocument = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
         var token = loginDocument.RootElement.GetProperty("data").GetProperty("token").GetString()!;
         using var failedDataRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/runtime-failure");
-        failedDataRequest.Headers.Authorization = new("Bearer", token);
+        failedDataRequest.Headers.Add(WebSessionService.SessionTokenHeader, token);
 
         using var failure = await api.Client.SendAsync(failedDataRequest);
 
@@ -135,7 +317,9 @@ public class WebAuthEndpointTests
         using var status = await api.Client.GetAsync("/api/setup/status");
         using var statusDocument = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
         await statusDocument.RootElement.GetProperty("setupRequired").GetBoolean().Should().BeTrue();
+        await statusDocument.RootElement.GetProperty("managementKeyConfigured").GetBoolean().Should().BeFalse();
         await statusDocument.RootElement.GetProperty("setupAllowedFromThisRequest").GetBoolean().Should().BeTrue();
+        await statusDocument.RootElement.GetProperty("localAuthAllowedFromThisRequest").GetBoolean().Should().BeFalse();
 
         using var maliciousHostRequest = new HttpRequestMessage(HttpMethod.Get, "/api/setup/status");
         maliciousHostRequest.Headers.Host = "attacker.example";
@@ -159,7 +343,7 @@ public class WebAuthEndpointTests
         await sessions.TryValidateWithoutRenewal(sessionToken, out _).Should().BeTrue();
 
         using var protectedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        protectedRequest.Headers.Authorization = new("Bearer", sessionToken);
+        protectedRequest.Headers.Add(WebSessionService.SessionTokenHeader, sessionToken);
         using var protectedResponse = await api.Client.SendAsync(protectedRequest);
         await (protectedResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
         var persistedConfig = await File.ReadAllTextAsync(configPath);
@@ -178,17 +362,17 @@ public class WebAuthEndpointTests
         var second = sessions.CreateSession();
 
         using var logout = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
-        logout.Headers.Authorization = new("Bearer", first.Token);
+        logout.Headers.Add(WebSessionService.SessionTokenHeader, first.Token);
         using var logoutResponse = await api.Client.SendAsync(logout);
         await (logoutResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
 
         using var firstRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        firstRequest.Headers.Authorization = new("Bearer", first.Token);
+        firstRequest.Headers.Add(WebSessionService.SessionTokenHeader, first.Token);
         using var firstResponse = await api.Client.SendAsync(firstRequest);
         await (firstResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
 
         using var secondRequest = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        secondRequest.Headers.Authorization = new("Bearer", second.Token);
+        secondRequest.Headers.Add(WebSessionService.SessionTokenHeader, second.Token);
         using var secondResponse = await api.Client.SendAsync(secondRequest);
         await (secondResponse.StatusCode == HttpStatusCode.OK).Should().BeTrue();
     }
@@ -205,7 +389,7 @@ public class WebAuthEndpointTests
         var ticket = await GetSseTicketAsync(api, session.Token);
 
         using var restWithTicket = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        restWithTicket.Headers.Authorization = new("Bearer", ticket);
+        restWithTicket.Headers.Add(WebSessionService.SessionTokenHeader, ticket);
         using var restResponse = await api.Client.SendAsync(restWithTicket);
         await (restResponse.StatusCode == HttpStatusCode.Unauthorized).Should().BeTrue();
 
@@ -325,7 +509,7 @@ public class WebAuthEndpointTests
         time.Advance(TimeSpan.FromDays(6));
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/test/session");
-        request.Headers.Authorization = new("Bearer", session.Token);
+        request.Headers.Add(WebSessionService.SessionTokenHeader, session.Token);
         using var response = await api.Client.SendAsync(request);
 
         await (response.StatusCode == HttpStatusCode.OK).Should().BeTrue();
@@ -431,7 +615,7 @@ public class WebAuthEndpointTests
     private static async Task<string> GetSseTicketAsync(ApiHarness api, string sessionToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sse-ticket");
-        request.Headers.Authorization = new("Bearer", sessionToken);
+        request.Headers.Add(WebSessionService.SessionTokenHeader, sessionToken);
         using var response = await api.Client.SendAsync(request);
         await (response.StatusCode == HttpStatusCode.OK).Should().BeTrue();
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -452,13 +636,19 @@ public class WebAuthEndpointTests
         public HttpClient Client { get; }
         public EventHub Events { get; }
 
-        public static async Task<ApiHarness> StartAsync(WebAuthService auth, WebSessionService sessions)
+        public static async Task<ApiHarness> StartAsync(
+            WebAuthService auth,
+            WebSessionService sessions,
+            bool localAuthEnabled = false,
+            WebUiBasicAuthPolicy? basicAuth = null)
         {
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
             builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
             builder.Services.AddSingleton(auth);
             builder.Services.AddSingleton(sessions);
+            builder.Services.AddSingleton(new WebLocalAuthPolicy(localAuthEnabled ? "true" : null));
+            builder.Services.AddSingleton(basicAuth ?? new WebUiBasicAuthPolicy("false", null, null));
             builder.Services.AddSingleton<EventHub>();
             builder.Services.AddSingleton<LogBuffer>();
             builder.Services.AddSingleton<RuntimeOperationCoordinator>();
@@ -480,6 +670,7 @@ public class WebAuthEndpointTests
             });
             app.UseRouting();
             app.UseRateLimiter();
+            app.UseMiddleware<WebUiBasicAuthMiddleware>();
             app.UseMiddleware<WebAuthRequestBodyLimitMiddleware>();
             app.UseMiddleware<WebSessionAuthenticationMiddleware>();
             app.MapWebApi();

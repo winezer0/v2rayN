@@ -19,8 +19,7 @@ public static class WebUiHosting
             FileProvider = fileProvider,
             OnPrepareResponse = context =>
             {
-                if (context.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase)
-                    || context.File.Name.Equals("webui-config.js", StringComparison.OrdinalIgnoreCase))
+                if (context.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase))
                 {
                     context.Context.Response.Headers["Cache-Control"] = "no-store";
                 }

@@ -52,7 +52,7 @@ public class WebCorsTests
     }
 
     [Test]
-    public async Task SimilarOriginAndNullOriginAreDeniedEvenWithAValidBearer()
+    public async Task SimilarOriginAndNullOriginAreDeniedEvenWithAValidSessionHeader()
     {
         await using var api = await Harness.StartAsync(Origin);
         foreach (var origin in new[] { Origin + ".evil.com", "http://good.example.com", Origin + ":444", "null" })
@@ -65,23 +65,24 @@ public class WebCorsTests
     }
 
     [Test]
-    public async Task PreflightCompletesWithoutBearerAndDoesNotEnableCookiesOrPrivateNetworkBypass()
+    public async Task PreflightCompletesWithoutSessionHeaderAndDoesNotEnableCookiesOrPrivateNetworkBypass()
     {
         await using var api = await Harness.StartAsync(Origin);
         using var request = Request(HttpMethod.Options, "/api/test/session", Origin);
         request.Headers.Add("Access-Control-Request-Method", "PUT");
-        request.Headers.Add("Access-Control-Request-Headers", "authorization,content-type");
+        request.Headers.Add("Access-Control-Request-Headers", "authorization,content-type,x-session-token");
         request.Headers.Add("Access-Control-Request-Private-Network", "true");
         using var response = await api.Client.SendAsync(request);
         await (response.StatusCode == HttpStatusCode.NoContent).Should().BeTrue();
         await AssertCorsAsync(response);
         await response.Headers.GetValues("Access-Control-Allow-Methods").Single().Contains("PUT").Should().BeTrue();
         await response.Headers.GetValues("Access-Control-Allow-Headers").Single().Contains("authorization", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
+        await response.Headers.GetValues("Access-Control-Allow-Headers").Single().Contains("x-session-token", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
         await response.Headers.Contains("Access-Control-Allow-Private-Network").Should().BeFalse();
     }
 
     [Test]
-    public async Task LoginAndBearerRestWorkAndManagementKeyIsStillNotAnApiToken()
+    public async Task LoginAndSessionHeaderRestWorkAndManagementKeyIsStillNotAnApiToken()
     {
         await using var api = await Harness.StartAsync(Origin);
         using var login = Request(HttpMethod.Post, "/api/auth/login", Origin);
@@ -205,7 +206,7 @@ public class WebCorsTests
 
         if (token is not null)
         {
-            request.Headers.Authorization = new("Bearer", token);
+            request.Headers.Add(WebSessionService.SessionTokenHeader, token);
         }
 
         return request;
@@ -237,6 +238,7 @@ public class WebCorsTests
             builder.Services.AddCors(options => options.AddPolicy(WebCorsPolicy.PolicyName, cors.Configure));
             builder.Services.AddSingleton(auth);
             builder.Services.AddSingleton<WebSessionService>();
+            builder.Services.AddSingleton(new WebLocalAuthPolicy(null));
             builder.Services.AddSingleton<EventHub>();
             builder.Services.AddSingleton<LogBuffer>();
             builder.Services.AddSingleton<RuntimeOperationCoordinator>();

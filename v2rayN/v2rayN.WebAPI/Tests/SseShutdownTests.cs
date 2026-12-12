@@ -61,7 +61,7 @@ public class SseShutdownTests
     private static async Task<string> GetSseTicketAsync(Harness api, string sessionToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sse-ticket");
-        request.Headers.Authorization = new("Bearer", sessionToken);
+        request.Headers.Add(WebSessionService.SessionTokenHeader, sessionToken);
         using var response = await api.Client.SendAsync(request);
         await (response.StatusCode == HttpStatusCode.OK).Should().BeTrue();
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -102,6 +102,7 @@ public class SseShutdownTests
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = shutdownTimeout);
             builder.Services.AddSingleton(auth);
             builder.Services.AddSingleton(sessions);
+            builder.Services.AddSingleton(new WebLocalAuthPolicy(null));
             builder.Services.AddSingleton<EventHub>();
             builder.Services.AddSingleton<LogBuffer>();
             builder.Services.AddSingleton<RuntimeOperationCoordinator>();

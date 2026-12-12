@@ -7,6 +7,15 @@ public partial class CoreConfigSingboxService
         try
         {
             _coreConfig.route.final = Global.ProxyTag;
+            // Mixed SOCKS UDP relays use dynamic sockets; enforce each managed inbound's switch in routing.
+            var inbound = _config.Inbound.First();
+            var disabledUdpTags = new List<string>();
+            if (!inbound.UdpEnabled) disabledUdpTags.Add(nameof(EInboundProtocol.socks));
+            if (MixedInboundConfiguration.Get(inbound) is { Enabled: true, UdpEnabled: false } extra)
+                disabledUdpTags.Add(extra.RoutingTag);
+            if (disabledUdpTags.Count > 0)
+                _coreConfig.route.rules.Add(new() { inbound = disabledUdpTags, network = ["udp"], action = "reject" });
+
             var simpleDnsItem = context.SimpleDnsItem;
 
             var defaultDomainResolverTag = Global.SingboxDirectDNSTag;
@@ -391,7 +400,9 @@ public partial class CoreConfigSingboxService
             }
             if (item.InboundTag?.Count >= 0)
             {
-                rule.inbound = item.InboundTag;
+                rule.inbound = InboundRouteTagHelper.ExpandForShadowsocks(
+                    item.InboundTag,
+                    _config.Inbound.First());
             }
             var rule1 = JsonUtils.DeepCopy(rule);
             var rule2 = JsonUtils.DeepCopy(rule);

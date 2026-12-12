@@ -22,9 +22,26 @@ public static class WebAuthEndpoints
             return Results.Ok(new
             {
                 success = true,
-                data = new { token = session.Token, expiresAt = session.ExpiresAt },
+                data = new { token = session.Token, expiresAt = session.ExpiresAt, authentication = "management-key" },
             });
         }).RequireRateLimiting(WebAuthRateLimiting.LoginPolicy);
+
+        app.MapPost("/api/auth/local-session", (HttpContext context, WebSessionService sessions, WebLocalAuthPolicy localAuth) =>
+        {
+            if (!localAuth.CanIssueSession(context))
+            {
+                return Results.Json(
+                    ApiEnvelope<object>.Fail("local_auth_not_allowed", ApiMessageKeys.CommonUnauthorized),
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var session = sessions.CreateSession();
+            return Results.Ok(new
+            {
+                success = true,
+                data = new { token = session.Token, expiresAt = session.ExpiresAt },
+            });
+        }).RequireRateLimiting(WebAuthRateLimiting.LocalSessionPolicy);
 
         app.MapPost("/api/auth/logout", (HttpContext context, WebSessionService sessions) =>
         {

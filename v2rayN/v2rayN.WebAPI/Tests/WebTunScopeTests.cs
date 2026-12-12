@@ -39,6 +39,7 @@ public class WebTunScopeTests
         builder.Services.AddSingleton<LogBuffer>();
         builder.Services.AddSingleton<RuntimeOperationCoordinator>();
         builder.Services.AddSingleton<V2rayRuntime>();
+        builder.Services.AddSingleton(new WebLocalAuthPolicy(null));
 
         await using var app = builder.Build();
         app.UseRouting();
@@ -51,7 +52,7 @@ public class WebTunScopeTests
                 .Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
             using var request = new HttpRequestMessage(HttpMethod.Get, "/api/settings/tun");
-            request.Headers.Authorization = new("Bearer", session.Token);
+            request.Headers.Add(WebSessionService.SessionTokenHeader, session.Token);
             using var response = await client.SendAsync(request);
 
             await (response.StatusCode == HttpStatusCode.NotFound).Should().BeTrue();

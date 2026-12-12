@@ -1,4 +1,5 @@
 using ServiceLib.Handler.Builder;
+using ServiceLib.Services.CoreConfig;
 using v2rayN.WebAPI.Contracts;
 
 namespace v2rayN.WebAPI.Services;
@@ -37,6 +38,46 @@ internal static class CoreLaunchPreflight
         {
             return new CoreLaunchPreflightResult(profile, built,
                 OperationView.Fail("profile_validation_failed", ApiMessageKeys.ProfileInvalid));
+        }
+
+        var inboundContext = built.PreSocksResult?.Context ?? built.MainResult.Context;
+        if (inboundContext.AppConfig.Inbound?.FirstOrDefault() is { } inbound)
+        {
+            if (!MixedInboundConfiguration.Migrate(inbound))
+                return new(profile, built, OperationView.Fail("inbound_mixed_migration_required", ApiMessageKeys.SettingsMixedMigrationRequired));
+            if (inbound.LocalMixedAuthentication is { Enabled: true } localAuth
+                && !MixedInboundConfiguration.ValidCredentials(localAuth.User, localAuth.Password))
+                return new(profile, built, OperationView.Fail("inbound_local_credentials_required", ApiMessageKeys.SettingsLocalMixedCredentialsRequired));
+            if (inbound.AdditionalMixedInbound is { Enabled: true } extra)
+            {
+                if (inboundContext.Node.ConfigType == EConfigType.Custom && inboundContext.RunCoreType != ECoreType.mihomo
+                    || inboundContext.RunCoreType is not (ECoreType.Xray or ECoreType.sing_box or ECoreType.mihomo))
+                    return new(profile, built, OperationView.Fail("inbound_mixed_unsupported", ApiMessageKeys.SettingsMixedUnsupported));
+                if (extra.Port is <= 0 or > 65535)
+                    return new(profile, built, OperationView.Fail("inbound_mixed_port_invalid", ApiMessageKeys.SettingsMixedPortRequired));
+                if (new[] { 0, (int)EInboundProtocol.pac, (int)EInboundProtocol.api, (int)EInboundProtocol.api2 }
+                        .Any(offset => inbound.LocalPort + offset == extra.Port)
+                    || inbound.ShadowsocksInbound is { Enabled: true } ssConflict && ssConflict.Port == extra.Port)
+                    return new(profile, built, OperationView.Fail("inbound_mixed_port_conflict", ApiMessageKeys.SettingsInboundPortConflict));
+                if (extra.AuthenticationEnabled && !MixedInboundConfiguration.ValidCredentials(extra.User, extra.Password))
+                    return new(profile, built, OperationView.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired));
+            }
+        }
+
+        if (inboundContext.AppConfig.Inbound?.FirstOrDefault()?.ShadowsocksInbound is { Enabled: true } ss
+            && (inboundContext.Node.ConfigType == EConfigType.Custom && inboundContext.RunCoreType != ECoreType.mihomo
+                || !ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.Supports(inboundContext.RunCoreType, ss.Method)))
+        {
+            return new CoreLaunchPreflightResult(profile, built,
+                OperationView.Fail("inbound_shadowsocks_unsupported", ApiMessageKeys.SettingsShadowsocksCoreUnsupported,
+                    new { coreType = inboundContext.RunCoreType.ToString(), method = ss.Method }));
+        }
+
+        if (inboundContext.AppConfig.Inbound?.FirstOrDefault()?.ShadowsocksInbound is { Enabled: true } inboundSs
+            && !ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.IsPasswordValid(inboundSs.Method, inboundSs.Password))
+        {
+            return new CoreLaunchPreflightResult(profile, built,
+                OperationView.Fail("inbound_shadowsocks_password_invalid", ApiMessageKeys.SettingsInvalidShadowsocksPassword));
         }
 
         var requiredCoreTypes = new[]

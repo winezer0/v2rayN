@@ -10,7 +10,7 @@
     <WebVersion Condition="'$(WebVersion)' == ''">0.0.0-dev</WebVersion>
     <WebCommit Condition="'$(WebCommit)' == ''">unknown</WebCommit>
     <WebBuildDate Condition="'$(WebBuildDate)' == ''">unknown</WebBuildDate>
-    <WebRepository Condition="'$(WebRepository)' == ''">2dust/v2rayN</WebRepository>
+    <WebRepository Condition="'$(WebRepository)' == ''">winezer0/v2rayN</WebRepository>
     <WebUiProjectDirectory>$(MSBuildThisFileDirectory)../../v2rayN-WebUI</WebUiProjectDirectory>
     <WebUiDistDirectory>$(WebUiProjectDirectory)/dist</WebUiDistDirectory>
   </PropertyGroup>

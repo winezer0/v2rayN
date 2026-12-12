@@ -555,7 +555,9 @@ public class CoreConfigContextBuilder
                 CoreType = ECoreType.sing_box,
                 ConfigType = EConfigType.SOCKS,
                 Address = Global.Loopback,
-                Port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks)
+                Port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks),
+                Username = config.Inbound[0].LocalMixedAuthentication.Enabled ? config.Inbound[0].LocalMixedAuthentication.User : "",
+                Password = config.Inbound[0].LocalMixedAuthentication.Enabled ? config.Inbound[0].LocalMixedAuthentication.Password : "",
             };
         }
         else if (node.ConfigType == EConfigType.Custom

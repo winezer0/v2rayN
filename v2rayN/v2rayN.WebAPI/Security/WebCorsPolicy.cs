@@ -86,7 +86,7 @@ public sealed class WebCorsPolicy
     public void Configure(CorsPolicyBuilder builder) => builder
         .SetIsOriginAllowed(Allows)
         .WithMethods("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
-        .WithHeaders("Authorization", "Content-Type")
+        .WithHeaders("Authorization", WebSessionService.SessionTokenHeader, "Content-Type")
         .WithExposedHeaders("Content-Disposition");
 }
 

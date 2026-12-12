@@ -89,6 +89,35 @@ public sealed record SpeedTestRequest(ESpeedActionType Action, string[]? Profile
 
 public sealed record SubscriptionUpdateRequest(string? SubscriptionId = null, bool UseProxy = false);
 
+public sealed record InboundShareInput(string Address, string? Remarks = null);
+
+public sealed record InboundShareView(string Url);
+
+public sealed record InboundShareAddressView(string InterfaceName, string Address);
+
+public sealed record InboundShareOptionsView(
+    string ListenAddress,
+    int Port,
+    IReadOnlyList<InboundShareAddressView> Addresses);
+
+public sealed record ShadowsocksInboundSettingsView(
+    bool Enabled,
+    int Port,
+    bool AllowLANConn,
+    bool UdpEnabled,
+    string Method,
+    bool PasswordConfigured,
+    IReadOnlyList<string>? PasswordCompatibleMethods = null);
+
+public sealed record ShadowsocksInboundSettingsInput(
+    bool Enabled,
+    int? Port,
+    bool UdpEnabled,
+    string? Method,
+    string? Password,
+    bool ClearPassword = false,
+    bool AllowLANConn = false);
+
 public sealed record InboundSettingsView(
     int LocalPort,
     bool SecondLocalPortEnabled,
@@ -99,7 +128,26 @@ public sealed record InboundSettingsView(
     bool AllowLANConn,
     bool NewPort4LAN,
     string? User,
-    string? Pass);
+    string? Pass,
+    ShadowsocksInboundSettingsView Shadowsocks,
+    AdditionalMixedInboundSettingsView? AdditionalMixed = null,
+    IReadOnlyList<MixedInboundMigrationChoiceView>? MixedMigrationChoices = null,
+    MixedInboundAuthenticationSettingsView? LocalAuthentication = null);
+
+public sealed record MixedInboundAuthenticationSettingsView(bool Enabled, string User, bool PasswordConfigured);
+
+public sealed record MixedInboundAuthenticationSettingsInput(
+    bool Enabled, string? User, string? Password, bool ClearPassword = false);
+
+public sealed record AdditionalMixedInboundSettingsView(
+    bool Enabled, int Port, bool AllowLANConn, bool UdpEnabled,
+    bool AuthenticationEnabled, string User, bool PasswordConfigured);
+
+public sealed record AdditionalMixedInboundSettingsInput(
+    bool Enabled, int? Port, bool AllowLANConn, bool UdpEnabled,
+    bool AuthenticationEnabled, string? User, string? Password, bool ClearPassword = false);
+
+public sealed record MixedInboundMigrationChoiceView(string Id, AdditionalMixedInboundSettingsView Inbound);
 
 public sealed record CoreSettingsView(
     bool LogEnabled,
@@ -164,7 +212,9 @@ public sealed record WebSettingsOptionsView(
     string[] SubConvertUrls,
     string[] GeoFilesSources,
     string[] SingboxRulesetSources,
-    string[] RoutingRulesSources);
+    string[] RoutingRulesSources,
+    string[] ShadowsocksMethods,
+    IReadOnlyDictionary<string, string[]>? ShadowsocksMethodsByCore = null);
 
 public sealed record CoreTypeMapping(EConfigType ConfigType, ECoreType CoreType);
 
@@ -189,7 +239,11 @@ public sealed record InboundSettingsInput(
     bool AllowLANConn,
     bool NewPort4LAN,
     string? User,
-    string? Pass);
+    string? Pass,
+    ShadowsocksInboundSettingsInput? Shadowsocks = null,
+    AdditionalMixedInboundSettingsInput? AdditionalMixed = null,
+    string? MixedMigrationChoice = null,
+    MixedInboundAuthenticationSettingsInput? LocalAuthentication = null);
 
 public sealed record CoreSettingsInput(
     bool LogEnabled,
@@ -482,6 +536,17 @@ public static class ApiMessageKeys
     public const string SpeedTestSettingsSaved = "speedtest.settingsSaved";
     public const string SpeedTestResult = "speedtest.result";
     public const string SettingsInvalidPort = "settings.invalidPort";
+    public const string SettingsInboundPortConflict = "settings.inboundPortConflict";
+    public const string SettingsInvalidShadowsocksMethod = "settings.invalidShadowsocksMethod";
+    public const string SettingsInvalidShadowsocksPassword = "settings.invalidShadowsocksPassword";
+    public const string SettingsMixedMigrationRequired = "settings.mixedMigrationRequired";
+    public const string SettingsLocalMixedCredentialsRequired = "settings.localMixedCredentialsRequired";
+    public const string SettingsMixedCredentialsRequired = "settings.mixedCredentialsRequired";
+    public const string SettingsMixedPortRequired = "settings.mixedPortRequired";
+    public const string SettingsMixedShareUnavailable = "settings.mixedShareUnavailable";
+    public const string SettingsMixedUnsupported = "settings.mixedUnsupported";
+    public const string SettingsShadowsocksCoreUnsupported = "settings.shadowsocksCoreUnsupported";
+    public const string SettingsShadowsocksPasswordRequired = "settings.shadowsocksPasswordRequired";
     public const string SettingsInvalidCoreLogLevel = "settings.invalidCoreLogLevel";
     public const string SettingsInvalidCoreValue = "settings.invalidCoreValue";
     public const string SettingsInvalidFragment = "settings.invalidFragment";

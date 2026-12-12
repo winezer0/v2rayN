@@ -5,6 +5,8 @@ namespace v2rayN.WebAPI.Security;
 
 public sealed class WebSessionService : IDisposable
 {
+    public const string SessionTokenHeader = "X-Session-Token";
+
     public const string SessionSnapshotContextKey = "v2rayn.web.session.snapshot";
     public static readonly TimeSpan SlidingLifetime = TimeSpan.FromDays(7);
     public static readonly TimeSpan AbsoluteLifetime = TimeSpan.FromDays(30);
@@ -281,13 +283,7 @@ public sealed class WebSessionService : IDisposable
 
     public static string ExtractPresentedToken(HttpContext context)
     {
-        var authorization = context.Request.Headers.Authorization.ToString();
-        if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-        {
-            return authorization[7..].Trim();
-        }
-
-        return string.Empty;
+        return context.Request.Headers[SessionTokenHeader].ToString().Trim();
     }
 
     private bool TryRemove(string digest, SessionEntry entry)

@@ -71,6 +71,12 @@ public class Inboundsettings4Ray
 
     public bool? udp { get; set; }
 
+    public string? method { get; set; }
+
+    public string? password { get; set; }
+
+    public string? network { get; set; }
+
     public string? ip { get; set; }
 
     public string? address { get; set; }

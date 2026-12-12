@@ -6,11 +6,14 @@ public static class WebSetupEndpoints
 {
     public static void MapWebSetupEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/setup/status", (HttpContext context, WebAuthService auth) => Results.Ok(new
+        app.MapGet("/api/setup/status", (HttpContext context, WebAuthService auth, WebLocalAuthPolicy localAuth) => Results.Ok(new
         {
             setupRequired = auth.SetupRequired,
+            managementKeyConfigured = !auth.SetupRequired,
             environmentKeyConfigured = auth.EnvironmentKeyConfigured,
             setupAllowedFromThisRequest = WebSetupAccessPolicy.IsAllowedFromRequest(context),
+            localAuthEnabled = localAuth.Enabled,
+            localAuthAllowedFromThisRequest = localAuth.IsAllowedFromRequest(context),
         }));
 
         app.MapPost("/api/setup", async (WebSetupRequest request, HttpContext context, WebAuthService auth, WebSessionService sessions) =>

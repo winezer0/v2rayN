@@ -10,6 +10,7 @@ public class HttpClientHelper
     private readonly Lazy<SocketsHttpHandler> _directHandlerLazy = new(() => CreateSocketsHttpHandler(false));
 
     private Uri _proxyUri = null!;
+    private (string?, string?) _proxyCredentials;
 
     public static HttpClientHelper Instance => _instance.Value;
 
@@ -19,13 +20,15 @@ public class HttpClientHelper
     {
         get
         {
-            var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
-            var proxyUri = new Uri($"socks5://{Global.Loopback}:{port}");
-            if (_proxyUri != proxyUri)
+            var proxy = CreateLocalProxy();
+            var credentials = proxy.Credentials as NetworkCredential;
+            var identity = (credentials?.UserName, credentials?.Password);
+            if (_proxyUri != proxy.Address || _proxyCredentials != identity)
             {
                 //field?.Dispose();
-                _proxyUri = proxyUri;
-                field = CreateProxySocketsHttpHandler(port);
+                _proxyUri = proxy.Address!;
+                _proxyCredentials = identity;
+                field = CreateProxySocketsHttpHandler(proxy);
             }
             return new SharedHandlerAdapter(field);
         }
@@ -57,8 +60,7 @@ public class HttpClientHelper
         }
         else
         {
-            var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
-            handler = CreateProxySocketsHttpHandler(port);
+            handler = CreateProxySocketsHttpHandler(CreateLocalProxy());
         }
         var certificateChainPolicy = CertPemManager.Instance.BuildCertificateChainPolicy();
         if (certificateChainPolicy != null)
@@ -92,6 +94,15 @@ public class HttpClientHelper
             handler.SslOptions.RemoteCertificateValidationCallback = null;
         }
         return handler;
+    }
+
+    public static WebProxy CreateLocalProxy()
+    {
+        var inbound = ConfigState.Instance.Current.Inbound.First();
+        var proxy = new WebProxy($"socks5://{Global.Loopback}:{inbound.LocalPort}");
+        if (inbound.LocalMixedAuthentication is { Enabled: true } auth)
+            proxy.Credentials = new NetworkCredential(auth.User, auth.Password);
+        return proxy;
     }
 
     public static SocketsHttpHandler CreateProxySocketsHttpHandler(int port)

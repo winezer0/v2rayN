@@ -115,6 +115,9 @@ public class Inbound4Sbox
     public bool? strict_route { get; set; }
     public string? stack { get; set; }
     public string? dns_mode { get; set; }
+    public string? method { get; set; }
+    public string? password { get; set; }
+    public string? network { get; set; }
     public List<User4Sbox> users { get; set; }
     public List<string>? route_exclude_address { get; set; }
 }

@@ -102,9 +102,51 @@ internal static class Program
             ContentRootPath = AppContext.BaseDirectory,
         });
         WebListenerSecurityPolicy.ApplyDefault(builder);
+        WebLocalAuthPolicy localAuth;
+        try
+        {
+            localAuth = new WebLocalAuthPolicy(builder.Configuration[WebLocalAuthPolicy.EnvironmentVariable]);
+        }
+        catch (ArgumentException exception)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 1;
+        }
+
+        if (localAuth.Enabled)
+        {
+            try
+            {
+                if (WebListenerSecurityPolicy.ApplyLocalAuthLoopbackOverride(builder) is { } bindingOverride)
+                {
+                    Console.Error.WriteLine(
+                        $"Local passwordless sign-in is enabled; listeners were rebound from [{string.Join(", ", bindingOverride.OriginalUrls)}] to [{string.Join(", ", bindingOverride.BoundUrls)}].");
+                }
+            }
+            catch (InvalidOperationException exception)
+            {
+                Console.Error.WriteLine(exception.Message);
+                return 1;
+            }
+        }
+
         if (WebListenerSecurityPolicy.GetStartupError(builder.Configuration, managementKey) is { } listenerError)
         {
             Console.Error.WriteLine(listenerError);
+            return 1;
+        }
+
+        WebUiBasicAuthPolicy basicAuth;
+        try
+        {
+            basicAuth = new WebUiBasicAuthPolicy(
+                builder.Configuration[WebUiBasicAuthPolicy.EnableEnvironmentVariable],
+                builder.Configuration[WebUiBasicAuthPolicy.UsernameEnvironmentVariable],
+                builder.Configuration[WebUiBasicAuthPolicy.PasswordEnvironmentVariable]);
+        }
+        catch (ArgumentException exception)
+        {
+            Console.Error.WriteLine(exception.Message);
             return 1;
         }
 
@@ -118,6 +160,8 @@ internal static class Program
             Console.Error.WriteLine(exception.Message);
             return 1;
         }
+        builder.Services.AddSingleton(localAuth);
+        builder.Services.AddSingleton(basicAuth);
         builder.Services.AddSingleton(cors);
         builder.Services.AddCors(options => options.AddPolicy(WebCorsPolicy.PolicyName, cors.Configure));
 
@@ -232,7 +276,8 @@ internal static class Program
         builder.Services.AddHostedService<V2rayHostedService>(services =>
             new V2rayHostedService(
                 services.GetRequiredService<V2rayRuntime>(),
-                services.GetRequiredService<WebAuthService>()));
+                services.GetRequiredService<WebAuthService>(),
+                services.GetRequiredService<WebLocalAuthPolicy>()));
         builder.Services.AddSingleton(webAuth);
         builder.Services.AddSingleton<WebSessionService>();
         builder.Services.AddRateLimiter(WebAuthRateLimiting.Configure);
@@ -241,13 +286,22 @@ internal static class Program
 
         var app = builder.Build();
         var runtime = app.Services.GetRequiredService<V2rayRuntime>();
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            var addresses = app.Urls.OrderBy(address => address, StringComparer.Ordinal).ToArray();
+            if (addresses.Length > 0)
+            {
+                Console.Out.WriteLine($"WebAPI listening on {string.Join(", ", addresses)}");
+            }
+        });
         app.UseMiddleware<WebSecurityHeadersMiddleware>();
-        app.UseMiddleware<WebAuthRequestBodyLimitMiddleware>();
-        app.UseWebUi();
         app.UseRouting();
         app.UseMiddleware<WebOriginGuardMiddleware>();
         app.UseCors(WebCorsPolicy.PolicyName); // OPTIONS must complete before session auth.
         app.UseRateLimiter();
+        app.UseMiddleware<WebUiBasicAuthMiddleware>();
+        app.UseMiddleware<WebAuthRequestBodyLimitMiddleware>();
+        app.UseWebUi();
 
         app.UseMiddleware<WebSessionAuthenticationMiddleware>();
 

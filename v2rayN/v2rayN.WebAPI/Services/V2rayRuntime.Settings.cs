@@ -1,5 +1,6 @@
 using ServiceLib.Helper;
 using ServiceLib.Services;
+using ServiceLib.Services.CoreConfig;
 using v2rayN.WebAPI.Contracts;
 
 namespace v2rayN.WebAPI.Services;
@@ -25,6 +26,8 @@ public sealed partial class V2rayRuntime
     public Task<WebSettingsView> GetSettingsAsync()
     {
         var inbound = Config.Inbound[0];
+        MixedInboundConfiguration.Migrate(inbound);
+        var shadowsocks = inbound.ShadowsocksInbound ??= new();
         return Task.FromResult(new WebSettingsView(
             new InboundSettingsView(
                 inbound.LocalPort,
@@ -35,8 +38,24 @@ public sealed partial class V2rayRuntime
                 inbound.RouteOnly,
                 inbound.AllowLANConn,
                 inbound.NewPort4LAN,
-                inbound.User,
-                inbound.Pass),
+                null,
+                null,
+                new ShadowsocksInboundSettingsView(
+                    shadowsocks.Enabled,
+                    shadowsocks.Port,
+                    shadowsocks.AllowLANConn,
+                    shadowsocks.UdpEnabled,
+                    shadowsocks.Method,
+                    !string.IsNullOrEmpty(shadowsocks.Password),
+                    Global.SsInboundMethods.Where(method =>
+                        ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.IsPasswordValid(method, shadowsocks.Password)).ToArray()),
+                ToAdditionalMixedView(inbound.AdditionalMixedInbound ?? new()),
+                MixedInboundConfiguration.NeedsChoice(inbound)
+                    ? new[] { "local-secondary", "lan" }.Select(id => new MixedInboundMigrationChoiceView(
+                        id, ToAdditionalMixedView(MixedInboundConfiguration.LegacyChoice(inbound, id)))).ToArray()
+                    : [],
+                new(inbound.LocalMixedAuthentication.Enabled, inbound.LocalMixedAuthentication.User,
+                    !string.IsNullOrEmpty(inbound.LocalMixedAuthentication.Password))),
             new CoreSettingsView(
                 Config.CoreBasicItem.LogEnabled,
                 Config.CoreBasicItem.Loglevel,
@@ -107,7 +126,10 @@ public sealed partial class V2rayRuntime
         Global.SubConvertUrls.ToArray(),
         Global.GeoFilesSources.ToArray(),
         Global.SingboxRulesetSources.ToArray(),
-        Global.RoutingRulesSources.ToArray());
+        Global.RoutingRulesSources.ToArray(),
+        Global.SsInboundMethods.ToArray(),
+        ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.CoreTypes.ToDictionary(
+            core => core.ToString(), _ => Global.SsInboundMethods.ToArray()));
 
     public static WebEditorOptionsView GetEditorOptions() => new(
         new SubscriptionEditorOptionsView(
@@ -187,11 +209,9 @@ public sealed partial class V2rayRuntime
         var core = input.Core;
         var application = input.Application;
         var speed = input.SpeedTest;
-        var highestPortOffset = inbound.SecondLocalPortEnabled || (inbound.AllowLANConn && inbound.NewPort4LAN) ? 2 : 0;
-        if (inbound.LocalPort <= 0 || inbound.LocalPort > 65535 - highestPortOffset
-            || !AreDestOverrideProtocolsValid(inbound.DestOverride))
+        if (ValidateInboundSettingsInput(inbound, Config.Inbound[0]) is { } inboundFailure)
         {
-            return OperationView.Fail("inbound_port_invalid", ApiMessageKeys.SettingsInvalidPort);
+            return inboundFailure;
         }
         if (!ValidateCoreSettingsInput(core))
         {
@@ -298,14 +318,9 @@ public sealed partial class V2rayRuntime
 
     public async Task<OperationView> UpdateInboundSettingsAsync(InboundSettingsInput input)
     {
-        var highestPortOffset = input.SecondLocalPortEnabled || (input.AllowLANConn && input.NewPort4LAN) ? 2 : 0;
-        if (input.LocalPort <= 0 || input.LocalPort > 65535 - highestPortOffset)
+        if (ValidateInboundSettingsInput(input, Config.Inbound[0]) is { } inboundFailure)
         {
-            return OperationView.Fail("inbound_port_invalid", ApiMessageKeys.SettingsInvalidPort);
-        }
-        if (!AreDestOverrideProtocolsValid(input.DestOverride))
-        {
-            return OperationView.Fail("inbound_dest_override_invalid", ApiMessageKeys.CommonInvalidInput);
+            return inboundFailure;
         }
 
         await using var applyContext = await BeginCoreSettingsApplyAsync();
@@ -1387,16 +1402,137 @@ public sealed partial class V2rayRuntime
     internal static void ApplyInboundSettings(InItem target, InboundSettingsInput input)
     {
         var destOverride = NormalizeDestOverride(input.SniffingEnabled, input.DestOverride);
+        var additional = ResolveAdditionalMixed(input, target);
+        target.LocalMixedAuthentication = ResolveLocalAuthentication(input, target);
         target.LocalPort = input.LocalPort;
-        target.SecondLocalPortEnabled = input.SecondLocalPortEnabled;
+        target.SecondLocalPortEnabled = false;
+        target.AdditionalMixedInbound = additional;
         target.UdpEnabled = input.UdpEnabled;
         target.SniffingEnabled = input.SniffingEnabled;
         target.DestOverride = destOverride.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         target.RouteOnly = input.RouteOnly;
-        target.AllowLANConn = input.AllowLANConn;
-        target.NewPort4LAN = input.AllowLANConn && input.NewPort4LAN;
-        target.User = input.User?.Trim() ?? string.Empty;
-        target.Pass = input.Pass?.Trim() ?? string.Empty;
+        target.AllowLANConn = input.AllowLANConn && !(input.AdditionalMixed is null && input.NewPort4LAN);
+        target.NewPort4LAN = false;
+        target.User = string.Empty;
+        target.Pass = string.Empty;
+        if (input.Shadowsocks is { } shadowsocks)
+        {
+            var targetShadowsocks = target.ShadowsocksInbound ??= new();
+            targetShadowsocks.Enabled = shadowsocks.Enabled;
+            targetShadowsocks.Port = shadowsocks.Port ?? 0;
+            targetShadowsocks.AllowLANConn = shadowsocks.AllowLANConn;
+            targetShadowsocks.UdpEnabled = shadowsocks.UdpEnabled;
+            if (!string.IsNullOrWhiteSpace(shadowsocks.Method))
+            {
+                targetShadowsocks.Method = shadowsocks.Method.ToLowerInvariant();
+            }
+            if (!string.IsNullOrEmpty(shadowsocks.Password))
+            {
+                targetShadowsocks.Password = shadowsocks.Password;
+            }
+            else if (shadowsocks.ClearPassword)
+            {
+                targetShadowsocks.Password = string.Empty;
+            }
+        }
+    }
+
+    internal static OperationView? ValidateInboundSettingsInput(InboundSettingsInput input, InItem currentInbound)
+    {
+        if (input.LocalPort <= 0 || input.LocalPort > 65535)
+        {
+            return OperationView.Fail("inbound_port_invalid", ApiMessageKeys.SettingsInvalidPort);
+        }
+        if (!AreDestOverrideProtocolsValid(input.DestOverride))
+        {
+            return OperationView.Fail("inbound_dest_override_invalid", ApiMessageKeys.CommonInvalidInput);
+        }
+
+        if ((MixedInboundConfiguration.NeedsChoice(currentInbound)
+                || input.SecondLocalPortEnabled && input.AllowLANConn && input.NewPort4LAN)
+            && input.MixedMigrationChoice is not ("local-secondary" or "lan"))
+        {
+            return OperationView.Fail("inbound_mixed_migration_required", ApiMessageKeys.SettingsMixedMigrationRequired);
+        }
+        var localAuth = ResolveLocalAuthentication(input, currentInbound);
+        if (localAuth.Enabled && !MixedInboundConfiguration.ValidCredentials(localAuth.User, localAuth.Password))
+            return OperationView.Fail("inbound_local_credentials_required", ApiMessageKeys.SettingsLocalMixedCredentialsRequired);
+        var additional = ResolveAdditionalMixed(input, currentInbound);
+        if (additional.Port is < 0 or > 65535)
+            return OperationView.Fail("inbound_mixed_port_invalid", ApiMessageKeys.SettingsInvalidPort);
+        if (additional.Enabled)
+        {
+            if (additional.Port == 0)
+                return OperationView.Fail("inbound_mixed_port_required", ApiMessageKeys.SettingsMixedPortRequired);
+            if (new[] { 0, (int)EInboundProtocol.pac, (int)EInboundProtocol.api, (int)EInboundProtocol.api2 }
+                .Any(offset => input.LocalPort + offset == additional.Port))
+                return OperationView.Fail("inbound_mixed_port_conflict", ApiMessageKeys.SettingsInboundPortConflict);
+            if (additional.AuthenticationEnabled
+                && !MixedInboundConfiguration.ValidCredentials(additional.User, additional.Password))
+                return OperationView.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired);
+        }
+
+        var shadowsocks = input.Shadowsocks;
+        if (shadowsocks is null && currentInbound.ShadowsocksInbound is { Enabled: true } existing)
+        {
+            shadowsocks = new ShadowsocksInboundSettingsInput(
+                existing.Enabled, existing.Port, existing.UdpEnabled, existing.Method, null,
+                AllowLANConn: existing.AllowLANConn);
+        }
+        if (shadowsocks is null)
+        {
+            return null;
+        }
+
+        if (shadowsocks.Port is int port && port is <= 0 or > 65535)
+        {
+            return OperationView.Fail("inbound_shadowsocks_port_invalid", ApiMessageKeys.SettingsInvalidPort);
+        }
+        if (!shadowsocks.Enabled)
+        {
+            return null;
+        }
+        if (shadowsocks.Port is not int shadowsocksPort)
+        {
+            return OperationView.Fail("inbound_shadowsocks_port_required", ApiMessageKeys.SettingsInvalidPort);
+        }
+        if (!Global.SsInboundMethods.Contains(shadowsocks.Method ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+        {
+            return OperationView.Fail("inbound_shadowsocks_method_invalid", ApiMessageKeys.SettingsInvalidShadowsocksMethod);
+        }
+
+        var currentPassword = currentInbound.ShadowsocksInbound?.Password;
+        var effectivePassword = !string.IsNullOrEmpty(shadowsocks.Password)
+            ? shadowsocks.Password
+            : shadowsocks.ClearPassword ? string.Empty : currentPassword;
+        if (string.IsNullOrWhiteSpace(effectivePassword))
+        {
+            return OperationView.Fail("inbound_shadowsocks_password_required", ApiMessageKeys.SettingsShadowsocksPasswordRequired);
+        }
+        if (!ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.IsPasswordValid(shadowsocks.Method, effectivePassword))
+        {
+            return OperationView.Fail("inbound_shadowsocks_password_invalid", ApiMessageKeys.SettingsInvalidShadowsocksPassword);
+        }
+        if (IsShadowsocksPortConflicting(input, additional, shadowsocksPort))
+        {
+            return OperationView.Fail("inbound_shadowsocks_port_conflict", ApiMessageKeys.SettingsInboundPortConflict);
+        }
+
+        return null;
+    }
+
+    private static bool IsShadowsocksPortConflicting(InboundSettingsInput input, AdditionalMixedInboundItem additional, int port)
+    {
+        var localPort = input.LocalPort;
+        var reservedPorts = new HashSet<int>
+        {
+            localPort,
+            localPort + (int)EInboundProtocol.pac,
+            localPort + (int)EInboundProtocol.api,
+            localPort + (int)EInboundProtocol.api2,
+        };
+        if (additional.Enabled) reservedPorts.Add(additional.Port);
+        return reservedPorts.Contains(port);
     }
 
     internal static string[] NormalizeDestOverride(bool willEnableSniffing, IEnumerable<string>? destOverride)
@@ -1459,6 +1595,47 @@ public sealed partial class V2rayRuntime
         && (string.IsNullOrEmpty(input.FragmentPackets)
             || Global.FragmentPacketsOptions.Contains(input.FragmentPackets));
 
+    private static AdditionalMixedInboundSettingsView ToAdditionalMixedView(AdditionalMixedInboundItem item) =>
+        new(item.Enabled, item.Port, item.AllowLANConn, item.UdpEnabled,
+            item.AuthenticationEnabled, item.User, !string.IsNullOrEmpty(item.Password));
+
+    internal static MixedInboundAuthenticationItem ResolveLocalAuthentication(InboundSettingsInput input, InItem current)
+    {
+        var auth = JsonUtils.DeepCopy(current.LocalMixedAuthentication) ?? new();
+        if (input.LocalAuthentication is not { } supplied) return auth;
+        auth.Enabled = supplied.Enabled;
+        auth.User = supplied.User?.Trim() ?? "";
+        if (!string.IsNullOrEmpty(supplied.Password)) auth.Password = supplied.Password;
+        else if (supplied.ClearPassword) auth.Password = "";
+        return auth;
+    }
+
+    internal static AdditionalMixedInboundItem ResolveAdditionalMixed(InboundSettingsInput input, InItem current)
+    {
+        var migrated = JsonUtils.DeepCopy(current) ?? throw new InvalidOperationException("Cannot copy inbound settings.");
+        if (input.AdditionalMixed is null && (input.SecondLocalPortEnabled || input.AllowLANConn && input.NewPort4LAN))
+        {
+            migrated = new InItem
+            {
+                LocalPort = input.LocalPort, UdpEnabled = input.UdpEnabled,
+                SecondLocalPortEnabled = input.SecondLocalPortEnabled, AllowLANConn = input.AllowLANConn,
+                NewPort4LAN = input.NewPort4LAN, User = input.User ?? "", Pass = input.Pass ?? "",
+            };
+        }
+        MixedInboundConfiguration.Migrate(migrated, input.MixedMigrationChoice);
+        var item = migrated.AdditionalMixedInbound ?? new();
+        if (input.AdditionalMixed is not { } extra) return item;
+        item.Enabled = extra.Enabled;
+        item.Port = extra.Port ?? 0;
+        item.AllowLANConn = extra.AllowLANConn;
+        item.UdpEnabled = extra.UdpEnabled;
+        item.AuthenticationEnabled = extra.AuthenticationEnabled;
+        item.User = extra.User?.Trim() ?? "";
+        if (!string.IsNullOrEmpty(extra.Password)) item.Password = extra.Password;
+        else if (extra.ClearPassword) item.Password = "";
+        return item;
+    }
+
     internal static bool AreRoutingProfileStrategiesValid(string? domainStrategy, string? domainStrategy4Singbox) =>
         Global.DomainStrategies.AppendEmpty().Contains(domainStrategy ?? string.Empty)
         && Global.DomainStrategies4Sbox.Contains(domainStrategy4Singbox ?? string.Empty);
@@ -1478,6 +1655,19 @@ public sealed partial class V2rayRuntime
             User = item.User ?? string.Empty,
             Pass = item.Pass ?? string.Empty,
             item.SecondLocalPortEnabled,
+            item.AdditionalMixedInbound,
+            item.LocalMixedAuthentication,
+            ShadowsocksInbound = item.ShadowsocksInbound is { } shadowsocks
+                ? new
+                {
+                    shadowsocks.Enabled,
+                    shadowsocks.Port,
+                    shadowsocks.AllowLANConn,
+                    shadowsocks.UdpEnabled,
+                    Method = shadowsocks.Method ?? string.Empty,
+                    Password = shadowsocks.Password ?? string.Empty,
+                }
+                : null,
         }),
         CoreBasic = new
         {

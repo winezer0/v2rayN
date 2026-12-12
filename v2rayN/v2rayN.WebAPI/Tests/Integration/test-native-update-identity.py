@@ -229,7 +229,7 @@ def run_refusal_scenario(root, previous, host, label):
         def api(path, method="GET", expect=200):
             request = urllib.request.Request(
                 url + path, method=method,
-                headers={"Authorization": f"Bearer {token}"})
+                headers={"X-Session-Token": token})
             try:
                 with opener.open(request, timeout=10) as response:
                     status = response.status

@@ -164,8 +164,12 @@ public sealed class AppManager
 
     public int GetLocalPort(EInboundProtocol protocol)
     {
-        var localPort = CurrentConfig.Inbound.FirstOrDefault(t => t.Protocol == nameof(EInboundProtocol.socks))?.LocalPort ?? 10808;
-        return localPort + (int)protocol;
+        var inbound = CurrentConfig.Inbound.FirstOrDefault(t => t.Protocol == nameof(EInboundProtocol.socks));
+        if (inbound is not null && protocol is EInboundProtocol.socks2 or EInboundProtocol.socks3
+            && ServiceLib.Services.CoreConfig.MixedInboundConfiguration.Get(inbound) is { Enabled: true } extra
+            && extra.RoutingTag == protocol.ToString())
+            return extra.Port;
+        return (inbound?.LocalPort ?? 10808) + (int)protocol;
     }
 
     #endregion Config

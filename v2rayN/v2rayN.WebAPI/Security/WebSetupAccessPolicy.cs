@@ -64,6 +64,16 @@ public static class WebSetupAccessPolicy
     public static bool HasForwardedHeaders(IHeaderDictionary headers) =>
         headers.Keys.Any(key =>
             key.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("Via", StringComparison.OrdinalIgnoreCase)
             || key.Equals("X-Real-IP", StringComparison.OrdinalIgnoreCase)
-            || key.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase));
+            || key.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("X-Original-", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("X-Client-IP", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("X-Cluster-Client-IP", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("X-ProxyUser-IP", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("True-Client-IP", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("CF-Connecting-IP", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("CF-Visitor", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("Fly-Client-IP", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("X-Envoy-External-Address", StringComparison.OrdinalIgnoreCase));
 }

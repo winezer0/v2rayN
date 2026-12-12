@@ -172,7 +172,7 @@ public sealed partial class V2rayRuntime(
                 }
 
                 var processIds = GetActiveCoreProcessIds();
-                var listening = await IsListeningAsync(port, cancellationToken);
+                var listening = snapshot.Listeners.All(IsListenerReady);
                 if (!ReferenceEquals(snapshot, CurrentCoreRuntime) || CurrentCoreRuntime.State != CoreRuntimeState.Running)
                 {
                     continue;
@@ -649,11 +649,11 @@ public sealed partial class V2rayRuntime(
                 listener.Protocols,
                 listener.ListenAddress,
                 listener.Port,
-                await IsListeningAsync(listener.Port, CancellationToken.None)));
+                snapshot.State == CoreRuntimeState.Running && processIds.Length > 0 && IsListenerReady(listener)));
         }
 
         var mainListener = listeners.FirstOrDefault(listener => listener.Name == "local");
-        var listening = mainListener?.Listening == true;
+        var listening = mainListener?.Listening == true && listeners.All(listener => listener.Listening);
         var inbound = Config.Inbound.FirstOrDefault();
         var sniffingEnabled = inbound?.SniffingEnabled ?? false;
         var sniffingTypes = NormalizeDestOverride(sniffingEnabled, inbound?.DestOverride);
@@ -908,7 +908,8 @@ public sealed partial class V2rayRuntime(
                     expectedExecutablePaths,
                     expectedConfigPaths));
             }
-            var started = await WaitForListenerAsync(port, cancellationToken);
+            var started = (await Task.WhenAll(listeners.Select(listener =>
+                WaitForListenerAsync(listener, cancellationToken)))).All(value => value);
             var processIds = GetActiveCoreProcessIds();
             if (!started || processIds.Length == 0)
             {
@@ -1298,6 +1299,8 @@ public sealed partial class V2rayRuntime(
         {
             config.Inbound[0].LocalPort = 10808;
         }
+        ServiceLib.Services.CoreConfig.MixedInboundConfiguration.Migrate(config.Inbound[0]);
+        config.Inbound[0].ShadowsocksInbound ??= new();
     }
 
     private RuntimeListenerSnapshot[] GetConfiguredListenerSnapshots()
@@ -1310,23 +1313,26 @@ public sealed partial class V2rayRuntime(
 
         var listeners = new List<RuntimeListenerSnapshot>();
         string[] localProtocols = inbound.UdpEnabled ? ["http", "socks", "udp"] : ["http", "socks"];
-        var localAddress = inbound.AllowLANConn && !inbound.NewPort4LAN ? "0.0.0.0" : "127.0.0.1";
+        var additional = ServiceLib.Services.CoreConfig.MixedInboundConfiguration.Get(inbound);
+        var localAddress = ServiceLib.Services.CoreConfig.MixedInboundConfiguration.LocalAddress(inbound);
         listeners.Add(new RuntimeListenerSnapshot("local", localProtocols, localAddress, inbound.LocalPort));
-        if (inbound.SecondLocalPortEnabled)
+        if (additional is { Enabled: true, Port: > 0 and <= 65535 })
         {
-            var secondaryPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks2);
-            if (secondaryPort is > 0 and <= 65535)
-            {
-                listeners.Add(new RuntimeListenerSnapshot("local-secondary", localProtocols, "127.0.0.1", secondaryPort));
-            }
+            string[] protocols = additional.UdpEnabled ? ["http", "socks", "udp"] : ["http", "socks"];
+            listeners.Add(new RuntimeListenerSnapshot("additional-mixed", protocols,
+                additional.AllowLANConn ? "0.0.0.0" : "127.0.0.1", additional.Port));
         }
-        if (inbound.AllowLANConn && inbound.NewPort4LAN)
+        if (inbound.ShadowsocksInbound is { Enabled: true, Port: > 0 and <= 65535 } shadowsocks)
         {
-            var lanPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks3);
-            if (lanPort is > 0 and <= 65535)
-            {
-                listeners.Add(new RuntimeListenerSnapshot("lan", localProtocols, "0.0.0.0", lanPort));
-            }
+            var shadowsocksProtocols = shadowsocks.UdpEnabled
+                ? new[] { "shadowsocks", "udp" }
+                : new[] { "shadowsocks" };
+            var shadowsocksAddress = shadowsocks.AllowLANConn ? "0.0.0.0" : "127.0.0.1";
+            listeners.Add(new RuntimeListenerSnapshot(
+                "shadowsocks",
+                shadowsocksProtocols,
+                shadowsocksAddress,
+                shadowsocks.Port));
         }
         return listeners.ToArray();
     }
@@ -1380,9 +1386,9 @@ public sealed partial class V2rayRuntime(
         return null;
     }
 
-    private static async Task<bool> WaitForListenerAsync(int port, CancellationToken cancellationToken)
+    private static async Task<bool> WaitForListenerAsync(RuntimeListenerSnapshot listener, CancellationToken cancellationToken)
     {
-        if (port is <= 0 or > 65535)
+        if (listener.Port is <= 0 or > 65535)
         {
             return false;
         }
@@ -1390,7 +1396,7 @@ public sealed partial class V2rayRuntime(
         var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
         while (DateTimeOffset.UtcNow < deadline)
         {
-            if (await IsListeningAsync(port, cancellationToken))
+            if (IsListenerReady(listener))
             {
                 return true;
             }
@@ -1398,6 +1404,28 @@ public sealed partial class V2rayRuntime(
         }
 
         return false;
+    }
+
+    internal static bool IsListenerReady(RuntimeListenerSnapshot listener)
+    {
+        try
+        {
+            var address = IPAddress.Parse(listener.ListenAddress);
+            var network = IPGlobalProperties.GetIPGlobalProperties();
+            bool Matches(IPEndPoint endpoint) => endpoint.Port == listener.Port
+                && (endpoint.Address.Equals(address)
+                    || address.Equals(IPAddress.Any) && endpoint.Address.Equals(IPAddress.IPv6Any));
+            // Inspect socket tables instead of opening unauthenticated SS sessions on every poll.
+            return network.GetActiveTcpListeners().Any(Matches)
+                // SOCKS UDP ASSOCIATE may allocate an ephemeral relay port; SS uses its fixed port.
+                && (!listener.Protocols.Contains("shadowsocks", StringComparer.OrdinalIgnoreCase)
+                    || !listener.Protocols.Contains("udp", StringComparer.OrdinalIgnoreCase)
+                    || network.GetActiveUdpListeners().Any(Matches));
+        }
+        catch (NetworkInformationException)
+        {
+            return false;
+        }
     }
 
     private static async Task<bool> IsListeningAsync(int port, CancellationToken cancellationToken)
@@ -1444,7 +1472,7 @@ public sealed partial class V2rayRuntime(
             return null;
         }
 
-        return new WebProxy($"socks5://{Global.Loopback}:{port}");
+        return HttpClientHelper.CreateLocalProxy();
     }
 
     internal static async Task<bool> IsProjectedListenerUnavailableAsync(

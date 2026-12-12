@@ -3,6 +3,35 @@ namespace ServiceLib.Tests.CoreConfig.Singbox;
 public class CoreConfigSingboxOutboundTests : CoreConfigSingboxServiceTestsBase
 {
     [Test]
+    [Arguments("", "chrome", "chrome")]
+    [Arguments("firefox", "chrome", "firefox")]
+    [Arguments("", "", "")]
+    public async Task GenerateClientConfigContent_TlsFingerprint_ShouldUseNodeThenDefault(string nodeFingerprint, string defaultFingerprint, string expected)
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);
+        config.CoreBasicItem.DefFingerprint = defaultFingerprint;
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var node = CoreConfigTestFactory.CreateVmessNode(ECoreType.sing_box);
+        node.StreamSecurity = Global.StreamSecurity;
+        node.Fingerprint = nodeFingerprint;
+        var context = CoreConfigTestFactory.CreateContext(config, node, ECoreType.sing_box);
+        var result = new CoreConfigSingboxService(context).GenerateClientConfigContent();
+        await result.Success.Should().BeTrue().Because($"ret msg: {result.Msg}");
+        var cfg = JsonUtils.Deserialize<SingboxConfig>(result.Data!.ToString())!;
+        var tls = cfg.outbounds.First(o => o.tag == Global.ProxyTag).tls!;
+        if (expected.Length == 0)
+        {
+            await tls.utls.Should().BeNull();
+        }
+        else
+        {
+            await tls.utls.Should().NotBeNull();
+            await tls.utls!.enabled.Should().BeTrue();
+            await tls.utls.fingerprint.Should().BeEqualTo(expected);
+        }
+    }
+
+    [Test]
     public async Task GenerateClientConfigContent_ShouldGenerateBasicProxyConfig()
     {
         var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);

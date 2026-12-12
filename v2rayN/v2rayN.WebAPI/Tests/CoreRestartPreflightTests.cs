@@ -9,6 +9,123 @@ namespace v2rayN.WebAPI.Tests;
 public class CoreRestartPreflightTests
 {
     [Test]
+    [Arguments("migration", "inbound_mixed_migration_required")]
+    [Arguments("unsupported", "inbound_mixed_unsupported")]
+    [Arguments("credentials", "inbound_mixed_credentials_required")]
+    [Arguments("local-credentials", "inbound_local_credentials_required")]
+    [Arguments("port", "inbound_mixed_port_invalid")]
+    [Arguments("conflict", "inbound_mixed_port_conflict")]
+    public async Task InvalidMixedInboundDoesNotStopRunningCore(string scenario, string code)
+    {
+        var built = CreateBuiltContext();
+        var context = built.MainResult.Context;
+        context.AppConfig.Inbound = [new InItem { LocalPort = 2080, AdditionalMixedInbound = new() { Enabled = true, Port = 33890, AuthenticationEnabled = false } }];
+        var inbound = context.AppConfig.Inbound[0];
+        if (scenario == "migration")
+        {
+            inbound.AdditionalMixedInbound = null;
+            inbound.SecondLocalPortEnabled = true;
+            inbound.AllowLANConn = true;
+            inbound.NewPort4LAN = true;
+        }
+        if (scenario == "conflict") inbound.AdditionalMixedInbound!.Port = inbound.LocalPort;
+        if (scenario == "credentials") inbound.AdditionalMixedInbound!.AuthenticationEnabled = true;
+        if (scenario == "local-credentials") inbound.LocalMixedAuthentication.Enabled = true;
+        if (scenario == "port") inbound.AdditionalMixedInbound!.Port = 65536;
+        if (scenario == "unsupported")
+            built = built with { MainResult = built.MainResult with { Context = context with { Node = new ProfileItem { ConfigType = EConfigType.Custom }, RunCoreType = ECoreType.Xray } } };
+        var preflight = CoreLaunchPreflight.Validate(new ProfileItem(), built, _ => null);
+        await AssertRestartRejectedWithoutStoppingCore(preflight, code);
+    }
+
+    [Test]
+    public async Task ListenerReadinessRequiresConfiguredBindingAndUdpSocket()
+    {
+        using var tcpOnly = new TcpListener(IPAddress.Loopback, 0);
+        tcpOnly.Start();
+        var tcpOnlyPort = ((IPEndPoint)tcpOnly.LocalEndpoint).Port;
+        var listener = new RuntimeListenerSnapshot("shadowsocks", ["shadowsocks", "udp"], "127.0.0.1", tcpOnlyPort);
+        await V2rayRuntime.IsListenerReady(listener).Should().BeFalse();
+
+        var (tcp, udp) = CreateCompatibleTcpUdpLoopbackSockets();
+        using (tcp)
+        using (udp)
+        {
+            listener = listener with { Port = ((IPEndPoint)tcp.LocalEndpoint).Port };
+            await V2rayRuntime.IsListenerReady(listener).Should().BeTrue();
+            await V2rayRuntime.IsListenerReady(listener with { ListenAddress = "0.0.0.0" }).Should().BeFalse();
+        }
+    }
+
+    private static (TcpListener Tcp, UdpClient Udp) CreateCompatibleTcpUdpLoopbackSockets()
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            var port = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+            var tcp = new TcpListener(IPAddress.Loopback, port);
+            try
+            {
+                tcp.Start();
+                return (tcp, udp);
+            }
+            catch (SocketException exception) when (
+                exception.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied)
+            {
+                tcp.Stop();
+                udp.Dispose();
+            }
+        }
+
+        throw new InvalidOperationException("Could not allocate a compatible TCP/UDP loopback port for the readiness test.");
+    }
+
+    [Test]
+    [Arguments(ECoreType.mihomo, EConfigType.Custom, "aes-256-gcm", true)]
+    [Arguments(ECoreType.Xray, EConfigType.SOCKS, "aes-256-gcm", true)]
+    [Arguments(ECoreType.sing_box, EConfigType.SOCKS, "aes-256-gcm", true)]
+    [Arguments(ECoreType.Xray, EConfigType.Custom, "aes-256-gcm", false)]
+    [Arguments(ECoreType.mihomo, EConfigType.Custom, "unsupported-method", false)]
+    [Arguments(ECoreType.hysteria, EConfigType.Custom, "aes-256-gcm", false)]
+    public async Task ShadowsocksCapabilityIsCheckedBeforeStoppingCore(ECoreType core, EConfigType type, string method, bool supported)
+    {
+        var built = CreateBuiltContext();
+        built = built with
+        {
+            MainResult = built.MainResult with
+            {
+                Context = built.MainResult.Context with
+                {
+                    Node = new ProfileItem { ConfigType = type },
+                    RunCoreType = core,
+                    AppConfig = new Config
+                    {
+                        Inbound = [new InItem { ShadowsocksInbound = new() { Enabled = true, Method = method, Password = "test-password" } }],
+                    },
+                },
+            },
+        };
+        var result = CoreLaunchPreflight.Validate(new ProfileItem(), built, _ => null);
+        await result.Success.Should().BeEqualTo(supported);
+        if (!supported)
+        {
+            await AssertRestartRejectedWithoutStoppingCore(result, "inbound_shadowsocks_unsupported");
+        }
+    }
+
+    [Test]
+    public async Task InvalidSs2022KeyIsRejectedBeforeStoppingCore()
+    {
+        var built = CreateBuiltContext();
+        built.MainResult.Context.AppConfig.Inbound = [new InItem
+        {
+            ShadowsocksInbound = new() { Enabled = true, Method = "2022-blake3-aes-128-gcm", Password = "old-password" },
+        }];
+        var preflight = CoreLaunchPreflight.Validate(new ProfileItem(), built, _ => null);
+        await AssertRestartRejectedWithoutStoppingCore(preflight, "inbound_shadowsocks_password_invalid");
+    }
+
+    [Test]
     public async Task RestartWithTunContextKeepsRunningCore()
     {
         var preflight = CoreLaunchPreflight.Validate(
