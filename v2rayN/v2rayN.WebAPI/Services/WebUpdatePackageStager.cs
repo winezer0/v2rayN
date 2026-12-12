@@ -3,17 +3,23 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 
 namespace v2rayN.WebAPI.Services;
 
-public sealed record WebUpdatePackage(string Rid, string Asset, string Url, string Sha256, long Size);
+public sealed record WebUpdatePackage(string Rid, string Asset, string Url, string Sha256, long Size)
+{
+    [JsonIgnore]
+    public bool IncludesWebUi { get; init; }
+}
 
 public sealed record WebUpdateManifest(
     string Product,
     string Version,
     string Commit,
     string BuildDate,
-    IReadOnlyList<WebUpdatePackage> Packages);
+    IReadOnlyList<WebUpdatePackage> Packages,
+    string? WebUiSha256 = null);
 
 public sealed record WebUpdatePackageIdentity(string Product, string Version, string Commit, string BuildDate, string Rid);
 
@@ -56,6 +62,18 @@ internal static partial class WebUpdatePackageStager
 
     public static bool ShouldConsiderRelease(bool isPrerelease, bool allowPrerelease) => !isPrerelease || allowPrerelease;
 
+    public static bool IsBundledWebUiUpdateAvailable(
+        int apiVersionComparison,
+        bool packageIncludesWebUi,
+        bool installedWebUiIsBundled,
+        string? installedWebUiSha256,
+        string? releaseWebUiSha256) =>
+        apiVersionComparison <= 0
+        && packageIncludesWebUi
+        && installedWebUiIsBundled
+        && releaseWebUiSha256 is { Length: 64 }
+        && !string.Equals(installedWebUiSha256, releaseWebUiSha256, StringComparison.OrdinalIgnoreCase);
+
     public static WebUpdateManifest ParseManifest(string json)
     {
         var manifest = JsonSerializer.Deserialize<WebUpdateManifest>(json,
@@ -71,6 +89,12 @@ internal static partial class WebUpdatePackageStager
         {
             throw new InvalidDataException("The Web release manifest has an invalid product identity.");
         }
+        var includesWebUi = manifest.WebUiSha256 is not null;
+        if (includesWebUi && !Regex.IsMatch(manifest.WebUiSha256!, "^[a-fA-F0-9]{64}$", RegexOptions.CultureInvariant))
+        {
+            throw new InvalidDataException("The Web release manifest contains an invalid WebUI build identity.");
+        }
+
         if (manifest.Packages.Select(package => package.Rid).Distinct(StringComparer.Ordinal).Count() != manifest.Packages.Count)
         {
             throw new InvalidDataException("The Web release manifest contains duplicate runtime identifiers.");
@@ -94,7 +118,10 @@ internal static partial class WebUpdatePackageStager
                 throw new InvalidDataException("The Web release manifest contains an unsafe or unsupported package entry.");
             }
         }
-        return manifest;
+        return manifest with
+        {
+            Packages = manifest.Packages.Select(package => package with { IncludesWebUi = includesWebUi }).ToArray(),
+        };
     }
 
     public static WebUpdatePackage RequirePackage(WebUpdateManifest manifest, string rid)
@@ -116,7 +143,7 @@ internal static partial class WebUpdatePackageStager
 
     public static string? FullInstallAssetName(string? rid) => WebReleaseAssets.FullAssetName(rid);
 
-    public static string? AppOnlyAssetName(string? rid) => WebReleaseAssets.UpdateAssetName(rid);
+    public static string? UpdateAssetName(string? rid) => WebReleaseAssets.UpdateAssetName(rid);
 
     public static async Task<WebUpdatePackageIdentity> VerifyAndExtractAsync(
         string archivePath,
@@ -179,7 +206,7 @@ internal static partial class WebUpdatePackageStager
                     throw new InvalidDataException("The Web package must not contain .env or .env.example files.");
                 }
 
-                if (!IsAllowedPath(relative, package.Rid))
+                if (!IsAllowedPath(relative, package.Rid, package.IncludesWebUi))
                 {
                     throw new InvalidDataException($"The Web package contains an unexpected file: {relative}.");
                 }
@@ -233,6 +260,18 @@ internal static partial class WebUpdatePackageStager
             throw new InvalidDataException("The Web package identity does not match the verified release manifest.");
         }
 
+        if (package.IncludesWebUi)
+        {
+            var webRoot = Path.Combine(root, "wwwroot");
+            var expectedWebUiSha256 = manifest.WebUiSha256;
+            if (expectedWebUiSha256 is null
+                || !File.Exists(Path.Combine(webRoot, "index.html"))
+                || !string.Equals(WebUiBuildIdentity.ReadSha256(webRoot), expectedWebUiSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("The Web package WebUI files do not match the release manifest.");
+            }
+        }
+
         if (OperatingSystem.IsLinux())
         {
             File.SetUnixFileMode(executable,
@@ -265,8 +304,10 @@ internal static partial class WebUpdatePackageStager
         return normalized;
     }
 
-    private static bool IsAllowedPath(string path, string rid) =>
-        path == ExecutableNameForRid(rid) || path == "v2rayN.WebAPI.build.json";
+    private static bool IsAllowedPath(string path, string rid, bool includesWebUi) =>
+        path == ExecutableNameForRid(rid)
+        || path == "v2rayN.WebAPI.build.json"
+        || includesWebUi && path.StartsWith("wwwroot/", StringComparison.Ordinal) && path.Length > "wwwroot/".Length;
 
     // JSON RID alone cannot prove executable identity. Reject wrong-architecture,
     // truncated and script payloads before shutdown or process replacement.
@@ -371,7 +412,8 @@ internal static partial class WebUpdatePackageStager
     }
 
     private static bool IsEnvironmentConfigurationPath(string path) =>
-        path.Split('/').Any(segment => segment is ".env" or ".env.example");
+        path.Split('/').Any(segment => segment.Equals(".env", StringComparison.OrdinalIgnoreCase)
+            || segment.Equals(".env.example", StringComparison.OrdinalIgnoreCase));
 
     private static async Task CopyWithLimitAsync(Stream input, Stream output, long expectedLength, CancellationToken cancellationToken)
     {

@@ -16,7 +16,7 @@ sign in with the Management Key.
 
 ## Start the API
 
-Linux x64 and ARM64 native installs and app-only updates require **glibc 2.39 or later**.
+Linux x64 and ARM64 native installs and self-update packages require **glibc 2.39 or later**.
 
 For a native install, unpack the API release ZIP and start the executable from its install
 directory:
@@ -273,7 +273,7 @@ The publish target runs `npm ci` and `npm run build` for `v2rayN-WebUI`, then co
 files into the publish directory's `wwwroot/`. The native publish script also adds the matching
 Core/data bundle unless `V2RAYN_SKIP_CORE_BUNDLE=true` is set.
 
-To create local Linux x64 install and app-only update ZIPs, run from this WebAPI directory:
+To create local Linux x64 install and API/WebUI update ZIPs, run from this WebAPI directory:
 
 ```sh
 python3 Scripts/web-release-assets.py package \
@@ -281,10 +281,11 @@ python3 Scripts/web-release-assets.py package \
 ```
 
 This creates `publish/dist/v2rayN-linux-64-WebAPI.zip` (full install) and
-`publish/dist/v2rayN-linux-64-WebAPI-update.zip` (app-only update). The full-install ZIP includes
-the compiled UI under `wwwroot/`, the Core/data bundle, and `.env.example`. The app-only update ZIP
-contains only the API executable and build identity; it is intended for updating an existing
-installation and does not include the UI or Core files.
+`publish/dist/v2rayN-linux-64-WebAPI-update.zip` (API/WebUI update). The full-install ZIP includes
+the compiled UI under `wwwroot/`, the Core/data bundle, and `.env.example`. The update ZIP carries
+the API executable, build identity, and bundled `wwwroot/` static files, but excludes Core files,
+user data, and credentials. Deployments with a separate WebUI directory continue to manage those
+static files through their existing deployment workflow; API self-update only replaces the API.
 
 To install and run the full Linux package:
 
@@ -333,11 +334,14 @@ changes the candidate's bundle layout with test-only assembly metadata; version-
 conceal this failure. It checks actual replacement, rollback, invalid-executable rejection and
 worker cleanup, and is included in `Scripts/verify.sh`.
 
-**Linux builds predating helper isolation need a one-time manual reinstall.** Their already-running
-old helper cannot gain this fix from the candidate package. Stop the instance, back up the
-executable, build identity, data and `.env`, and install the corrected API package. For a failed
-legacy update, retain the previous-application backup and verify the restored application's
-health before discarding it. Systemd/container deployments remain check-only and use redeploy.
+**Installations using the previous WebAPI updater need one manual upgrade.** That updater cannot
+install the API/WebUI package because it contains `wwwroot/`; Linux builds predating helper
+isolation cannot acquire that fix through self-update either. Stop the instance, back up the
+executable, build identity, data, and `.env`, then replace the application files with the new
+full-install package and restore retained data. If an older self-update failed, keep its application
+backup until the restored version is healthy. The new updater replaces the API and bundled WebUI in
+one transaction. Deployments with a separate WebUI directory manage those files through their
+existing workflow; container deployments continue to redeploy the whole container.
 
 ## Product identity and update migration
 
@@ -420,23 +424,24 @@ Signing is optional. When `GPG_PRIVATE_KEY` is configured, the release workflow 
 and uploads detached `.sig` files plus the matching public key. Without that secret, it publishes
 unsigned assets. WebAPI artifact names are RID-based. CI builds Linux x64/ARM64 and Windows
 x64/ARM64. RISC-V and LoongArch packaging metadata remains available for manual or out-of-band
-package creation. Windows x64/ARM64 have full-install and app-only update ZIPs; Windows containers
+package creation. Windows x64/ARM64 have full-install and API/WebUI update ZIPs; Windows containers
 are not built.
 
-The API release provides architecture-specific full-install and app-only update ZIPs plus
+The API release provides architecture-specific full-install and API/WebUI update ZIPs plus
 `WebAPI-update.json`:
 
 - `v2rayN-linux-64-WebAPI.zip` / `v2rayN-linux-arm64-WebAPI.zip` - API, runtime files,
   `.env.example`, and Core bundle.
-- `v2rayN-linux-64-WebAPI-update.zip` / `v2rayN-linux-arm64-WebAPI-update.zip` - API executable
-  and build identity only; user data, Core files, credentials, and unrelated files are
+- `v2rayN-linux-64-WebAPI-update.zip` / `v2rayN-linux-arm64-WebAPI-update.zip` - API executable,
+  build identity, and bundled WebUI static files; user data, Core files, and credentials are
   excluded.
 - `v2rayN-windows-64-WebAPI.zip` / `v2rayN-windows-arm64-WebAPI.zip` — Windows API, runtime/Core
   files, and `.env.example`.
 - `v2rayN-windows-64-WebAPI-update.zip` / `v2rayN-windows-arm64-WebAPI-update.zip` — Windows API
-  executable and build identity only; user data, Core files, credentials, and unrelated files are
-  excluded.
-- `WebAPI-update.json` — version, commit, per-RID asset names, sizes, and SHA-256 digests. A RID
+  executable, build identity, and bundled WebUI static files; user data, Core files, and credentials
+  are excluded.
+- `WebAPI-update.json` — version, commit, the shared WebUI fingerprint, per-RID asset names, sizes,
+  and SHA-256 digests. A RID
   entry a build does not recognize is ignored instead of rejecting the manifest.
 
 For Docker/Podman, the included `Containerfile` builds only the API and Core runtime. Its temporary

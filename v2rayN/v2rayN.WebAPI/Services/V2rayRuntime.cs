@@ -17,13 +17,15 @@ public sealed partial class V2rayRuntime(
     LogBuffer logs,
     IConfiguration configuration,
     IHostApplicationLifetime lifetime,
-    RuntimeOperationCoordinator operations)
+    RuntimeOperationCoordinator operations,
+    Microsoft.AspNetCore.Hosting.IWebHostEnvironment? webHostEnvironment = null)
 {
     private readonly EventHub _events = events;
     private readonly LogBuffer _logs = logs;
     private readonly IConfiguration _configuration = configuration;
     private readonly IHostApplicationLifetime _lifetime = lifetime;
     private readonly RuntimeOperationCoordinator _operations = operations;
+    private readonly Microsoft.AspNetCore.Hosting.IWebHostEnvironment? _webHostEnvironment = webHostEnvironment;
     private readonly RuntimeMutationGate _mutations = new();
     private readonly SemaphoreSlim _coreGate = new(1, 1);
     private readonly SemaphoreSlim _regionalPresetGate = new(1, 1);

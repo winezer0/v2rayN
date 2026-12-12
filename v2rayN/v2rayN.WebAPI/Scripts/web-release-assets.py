@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -32,6 +33,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 ASSET_MAP_PATH = SCRIPT_DIR.parent / "Assets" / "web-assets.json"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 BUILD_IDENTITY_NAME = "v2rayN.WebAPI.build.json"
+WEB_UI_IDENTITY_NAME = "v2rayN-WebUI.build.json"
+MAX_UPDATE_ARCHIVE_ENTRIES = 10000
+MAX_UPDATE_EXPANDED_BYTES = 1024 * 1024 * 1024
 ENVIRONMENT_FILE_NAMES = frozenset((".env", ".env.example"))
 EXECUTABLE_NAMES = {
     "linux-x64": "v2rayN.WebAPI",
@@ -113,6 +117,10 @@ def normalize_entry(name: str) -> str:
     return "/".join(segments)
 
 
+def is_environment_configuration_path(path: str) -> bool:
+    return any(segment.casefold() in ENVIRONMENT_FILE_NAMES for segment in path.split("/"))
+
+
 def collect_tree(root: Path) -> list[tuple[str, Path, str]]:
     entries: list[tuple[str, Path, str]] = []
     for current, dirnames, filenames in os.walk(root, followlinks=False):
@@ -151,19 +159,60 @@ def write_symlink(handle: zipfile.ZipFile, target: str, arcname: str) -> None:
     handle.writestr(info, target)
 
 
+def web_ui_entries(publish: Path) -> list[tuple[str, Path, str]]:
+    root = publish / "wwwroot"
+    if not root.is_dir() or root.is_symlink():
+        fail(f"the WebUI publish directory is missing or unsafe: {root}")
+    entries = collect_tree(root)
+    names = {relative for relative, _, _ in entries}
+    if "index.html" not in names:
+        fail(f"the WebUI publish directory is missing index.html: {root}")
+    for relative, source, kind in entries:
+        if kind != "file":
+            fail(f"the WebUI package must not contain links or special files: {source}")
+        if relative == WEB_UI_IDENTITY_NAME:
+            fail(f"the WebUI publish directory reserves {WEB_UI_IDENTITY_NAME}: {source}")
+        if is_environment_configuration_path(relative):
+            fail(f"the WebUI package must not contain environment files: {relative}")
+    return entries
+
+
+def web_ui_hash(entries: list[tuple[str, Path, str]]) -> str:
+    identity = []
+    for relative, source, _ in sorted(entries, key=lambda item: item[0]):
+        digest = hashlib.sha256()
+        with source.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(BLOCK_SIZE), b""):
+                digest.update(chunk)
+        identity.append({"path": relative, "sha256": digest.hexdigest(), "size": source.stat().st_size})
+    canonical = json.dumps(identity, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def write_web_ui_identity(handle: zipfile.ZipFile, digest: str) -> None:
+    info = zipfile.ZipInfo(f"wwwroot/{WEB_UI_IDENTITY_NAME}", date_time=FIXED_TIME)
+    info.create_system = 3
+    info.external_attr = ((stat.S_IFREG | 0o644) & 0xFFFF) << 16
+    info.compress_type = zipfile.ZIP_DEFLATED
+    payload = json.dumps({"product": "v2rayN-WebUI", "sha256": digest}, separators=(",", ":")).encode("utf-8") + b"\n"
+    handle.writestr(info, payload)
+
+
 def create_full_zip(publish: Path, output: Path, rid: str) -> None:
     env_example = SCRIPT_DIR.parent / ".env.example"
     if env_example.is_symlink() or not env_example.is_file():
         fail(f"full package is missing the source environment example: {env_example}")
 
+    ui_entries = web_ui_entries(publish)
+    ui_digest = web_ui_hash(ui_entries)
     # Only the reviewed template is shipped. A local .env (or another copied template) is
     # never taken from the publish tree, even if a build tool happened to copy it there.
     entries = [
         entry for entry in collect_tree(publish)
-        if not any(segment in ENVIRONMENT_FILE_NAMES for segment in entry[0].split("/"))
+        if not is_environment_configuration_path(entry[0])
     ]
     names = {relative for relative, _, _ in entries}
-    for required in REQUIRED_FILES[rid]:
+    for required in REQUIRED_FILES[rid] + ("wwwroot/index.html",):
         if required not in names:
             fail(f"full package is missing required file: {required}")
     required_executables = WINDOWS_REQUIRED_EXECUTABLES if is_windows_rid(rid) else LINUX_REQUIRED_EXECUTABLES
@@ -171,54 +220,93 @@ def create_full_zip(publish: Path, output: Path, rid: str) -> None:
         if required not in names or (not is_windows_rid(rid) and not os.access(publish / required, os.X_OK)):
             fail(f"full package is missing required executable: {required}")
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as handle:
-        for relative, path, kind in entries:
+        for relative, source, kind in entries:
             if kind == "symlink":
-                write_symlink(handle, os.readlink(path), relative)
+                write_symlink(handle, os.readlink(source), relative)
             else:
-                write_file(handle, path, relative, stat.S_IMODE(path.stat().st_mode))
+                write_file(handle, source, relative, stat.S_IMODE(source.stat().st_mode))
         write_file(handle, env_example, ".env.example", 0o644)
+        write_web_ui_identity(handle, ui_digest)
 
 
 def create_update_zip(publish: Path, output: Path, rid: str) -> None:
     executable_name = EXECUTABLE_NAMES[rid]
     if not (publish / executable_name).is_file() or (not is_windows_rid(rid) and not os.access(publish / executable_name, os.X_OK)):
-        fail(f"app-only package is missing required executable: {executable_name}")
-    entries: list[tuple[str, Path]] = []
+        fail(f"update package is missing required executable: {executable_name}")
     for name in (executable_name, BUILD_IDENTITY_NAME):
-        path = publish / name
-        if path.is_symlink() or not path.is_file():
-            fail(f"app-only package is missing required file: {name}")
-    entries.append((executable_name, publish / executable_name))
-    entries.append((BUILD_IDENTITY_NAME, publish / BUILD_IDENTITY_NAME))
+        source = publish / name
+        if source.is_symlink() or not source.is_file():
+            fail(f"update package is missing required file: {name}")
 
+    ui_entries = web_ui_entries(publish)
+    ui_digest = web_ui_hash(ui_entries)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as handle:
-        for arcname, path in entries:
-            write_file(handle, path, arcname, stat.S_IMODE(path.stat().st_mode))
+        for name in (executable_name, BUILD_IDENTITY_NAME):
+            source = publish / name
+            write_file(handle, source, name, stat.S_IMODE(source.stat().st_mode))
+        for relative, source, _ in ui_entries:
+            write_file(handle, source, f"wwwroot/{relative}", stat.S_IMODE(source.stat().st_mode))
+        write_web_ui_identity(handle, ui_digest)
     verify_update_zip(output, rid)
 
 
 def verify_update_zip(path: Path, rid: str) -> None:
     executable_name = EXECUTABLE_NAMES[rid]
     try:
-        handle = zipfile.ZipFile(path)
+        archive = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
-        fail(f"app-only package {path.name} could not be read: {exc}")
-    with handle:
+        fail(f"update package {path.name} could not be read: {exc}")
+    with archive:
         seen: set[str] = set()
-        for info in handle.infolist():
+        ui_identity_bytes = None
+        ui_files: list[dict[str, object]] = []
+        expanded_bytes = 0
+        for info in archive.infolist():
+            if len(seen) >= MAX_UPDATE_ARCHIVE_ENTRIES:
+                fail(f"update package {path.name} has more than {MAX_UPDATE_ARCHIVE_ENTRIES} entries")
             if (info.external_attr >> 16) & 0xF000 not in (0, 0x4000, 0x8000):
-                fail(f"app-only package {path.name} contains a link or special entry: {info.filename}")
+                fail(f"update package {path.name} contains a link or special entry: {info.filename}")
             name = normalize_entry(info.filename)
-            if any(segment in ENVIRONMENT_FILE_NAMES for segment in name.split("/")):
-                fail(f"app-only package {path.name} must not contain environment files: {name}")
+            if is_environment_configuration_path(name):
+                fail(f"update package {path.name} must not contain environment files: {name}")
             if name in seen:
-                fail(f"app-only package {path.name} contains a duplicate archive path: {name}")
+                fail(f"update package {path.name} contains a duplicate archive path: {name}")
             seen.add(name)
-            if name not in (executable_name, BUILD_IDENTITY_NAME):
-                fail(f"app-only package {path.name} contains an unexpected entry: {name}")
-        for required in (executable_name, BUILD_IDENTITY_NAME):
+            if name not in (executable_name, BUILD_IDENTITY_NAME) and not name.startswith("wwwroot/"):
+                fail(f"update package {path.name} contains an unexpected entry: {name}")
+            unix_type = (info.external_attr >> 16) & 0xF000
+            if unix_type == 0x4000 or info.filename.endswith("/"):
+                fail(f"update package {path.name} contains an unexpected directory entry: {name}")
+            expanded_bytes += info.file_size
+            if expanded_bytes > MAX_UPDATE_EXPANDED_BYTES:
+                fail(f"update package {path.name} expands beyond the supported size")
+            if name == f"wwwroot/{WEB_UI_IDENTITY_NAME}":
+                ui_identity_bytes = archive.read(info)
+            elif name.startswith("wwwroot/"):
+                digest = hashlib.sha256()
+                with archive.open(info) as stream:
+                    for chunk in iter(lambda: stream.read(BLOCK_SIZE), b""):
+                        digest.update(chunk)
+                ui_files.append({
+                    "path": name.removeprefix("wwwroot/"),
+                    "sha256": digest.hexdigest(),
+                    "size": info.file_size,
+                })
+        for required in (executable_name, BUILD_IDENTITY_NAME, "wwwroot/index.html", f"wwwroot/{WEB_UI_IDENTITY_NAME}"):
             if required not in seen:
-                fail(f"app-only package {path.name} is missing {required}")
+                fail(f"update package {path.name} is missing {required}")
+        if ui_identity_bytes is None:
+            fail(f"update package {path.name} is missing its WebUI build identity")
+        try:
+            ui_identity = json.loads(ui_identity_bytes)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            fail(f"update package {path.name} has an invalid WebUI build identity: {exc}")
+        ui_files.sort(key=lambda item: item["path"])
+        canonical = json.dumps(ui_files, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        actual_digest = hashlib.sha256(canonical).hexdigest()
+        if ui_identity.get("product") != "v2rayN-WebUI" or ui_identity.get("sha256") != actual_digest:
+            fail(f"update package {path.name} WebUI build identity does not match its static files")
+
 
 
 def get_command(args: argparse.Namespace) -> None:
@@ -243,7 +331,7 @@ def package_command(args: argparse.Namespace) -> None:
     update_archive = dist / entry["update"]
     create_full_zip(publish, full_archive, args.rid)
     create_update_zip(publish, update_archive, args.rid)
-    print(f"Packaged {full_archive} and {update_archive}")
+    print(f"Packaged full-install bundle {full_archive} and WebAPI/WebUI update bundle {update_archive}")
 
 
 def main(argv: list[str]) -> None:
@@ -255,7 +343,7 @@ def main(argv: list[str]) -> None:
     get_parser.add_argument("--field", required=True, choices=("arch", "full", "update"))
     get_parser.set_defaults(func=get_command)
 
-    package_parser = subparsers.add_parser("package", help="build the full and app-only release ZIPs")
+    package_parser = subparsers.add_parser("package", help="build the full-install and WebAPI-plus-WebUI update ZIPs")
     package_parser.add_argument("--rid", required=True)
     package_parser.add_argument("--publish", required=True)
     package_parser.add_argument("--dist", required=True)

@@ -61,6 +61,19 @@ public class WebUpdatePackageStagerTests
     }
 
     [Test]
+    public async Task BundledWebUiCanUpdateAtTheSameApiVersionButNeverDowngradesOrTouchesExternalUi()
+    {
+        const string installed = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string release = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        await WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(0, true, true, installed, release).Should().BeTrue();
+        await WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(0, true, true, installed, installed).Should().BeFalse();
+        await WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(1, true, true, installed, release).Should().BeFalse();
+        await WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(0, false, true, installed, release).Should().BeFalse();
+        await WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(0, true, false, installed, release).Should().BeFalse();
+        await WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(0, true, true, installed, null).Should().BeFalse();
+    }
+
+    [Test]
     public async Task ManifestRequiresWebProductHttpsAssetsAndAnExactRid()
     {
         var manifest = new WebUpdateManifest("v2rayN.WebAPI", "7.25.3", "0123456789abcdef", "2026-09-28T00:00:00Z",
@@ -206,7 +219,7 @@ public class WebUpdatePackageStagerTests
     }
 
     [Test]
-    public async Task AppOnlyZipPackageIsVerifiedAndExtractedForItsExactIdentity()
+    public async Task ApiOnlyZipPackageIsVerifiedAndExtractedForItsExactIdentity()
     {
         using var directory = new TemporaryDirectory();
         var archive = Path.Combine(directory.Path, "web-app.zip");
@@ -230,7 +243,55 @@ public class WebUpdatePackageStagerTests
     }
 
     [Test]
-    public async Task WindowsAppOnlyZipRequiresAndExtractsAnX64PeExecutable()
+    public async Task ApiAndWebUiZipPackageRequiresTheManifestUiIdentityAndExtractsStaticFiles()
+    {
+        using var directory = new TemporaryDirectory();
+        var archive = Path.Combine(directory.Path, "web-app-and-ui.zip");
+        var identity = new WebUpdatePackageIdentity("v2rayN.WebAPI", "7.25.3", "0123456789abcdef", "2026-09-28T01:00:00Z", "linux-x64");
+        const string webUiSha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        await WriteArchiveAsync(archive,
+        [
+            ("v2rayN.WebAPI", NativeExecutableFixture()),
+            ("v2rayN.WebAPI.build.json", JsonSerializer.SerializeToUtf8Bytes(identity, new JsonSerializerOptions(JsonSerializerDefaults.Web))),
+            ("wwwroot/index.html", Encoding.UTF8.GetBytes("<!doctype html><title>v2rayN</title>")),
+            ("wwwroot/assets/app.js", Encoding.UTF8.GetBytes("window.v2rayN = true;")),
+            ("wwwroot/v2rayN-WebUI.build.json", Encoding.UTF8.GetBytes(
+                "{\"product\":\"v2rayN-WebUI\",\"sha256\":\"" + webUiSha256 + "\"}")),
+        ]);
+        var manifest = CreateManifest(archive, identity.Version, identity.Commit, identity.Rid, identity.BuildDate)
+            with { WebUiSha256 = webUiSha256 };
+        var parsedManifest = WebUpdatePackageStager.ParseManifest(
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var package = WebUpdatePackageStager.RequirePackage(parsedManifest, identity.Rid);
+        await package.IncludesWebUi.Should().BeTrue();
+
+        var extracted = Path.Combine(directory.Path, "stage-with-ui");
+        await WebUpdatePackageStager.VerifyAndExtractAsync(
+            archive, extracted, parsedManifest, package, CancellationToken.None);
+        await File.Exists(Path.Combine(extracted, "wwwroot", "index.html")).Should().BeTrue();
+        await File.Exists(Path.Combine(extracted, "wwwroot", "assets", "app.js")).Should().BeTrue();
+        await WebUiBuildIdentity.ReadSha256(Path.Combine(extracted, "wwwroot")).Should().BeEqualTo(webUiSha256);
+
+        var mismatchedArchive = Path.Combine(directory.Path, "web-app-and-ui-mismatch.zip");
+        await WriteArchiveAsync(mismatchedArchive,
+        [
+            ("v2rayN.WebAPI", NativeExecutableFixture()),
+            ("v2rayN.WebAPI.build.json", JsonSerializer.SerializeToUtf8Bytes(identity, new JsonSerializerOptions(JsonSerializerDefaults.Web))),
+            ("wwwroot/index.html", Encoding.UTF8.GetBytes("<!doctype html><title>tampered</title>")),
+            ("wwwroot/v2rayN-WebUI.build.json", Encoding.UTF8.GetBytes(
+                "{\"product\":\"v2rayN-WebUI\",\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}")),
+        ]);
+        var mismatchedManifest = CreateManifest(mismatchedArchive, identity.Version, identity.Commit, identity.Rid, identity.BuildDate)
+            with { WebUiSha256 = webUiSha256 };
+        var parsedMismatchedManifest = WebUpdatePackageStager.ParseManifest(
+            JsonSerializer.Serialize(mismatchedManifest, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        await ExpectInvalidDataAsync(() => WebUpdatePackageStager.VerifyAndExtractAsync(
+            mismatchedArchive, Path.Combine(directory.Path, "stage-mismatched-ui"), parsedMismatchedManifest,
+            parsedMismatchedManifest.Packages[0], CancellationToken.None));
+    }
+
+    [Test]
+    public async Task WindowsApiOnlyZipRequiresAndExtractsAnX64PeExecutable()
     {
         using var directory = new TemporaryDirectory();
         var archive = Path.Combine(directory.Path, "web-app-win.zip");
@@ -297,7 +358,7 @@ public class WebUpdatePackageStagerTests
         foreach (var entryName in new[]
         {
             "../escape", "/absolute", "extra/../escape",
-            ".env", ".env.example", "extra/.env", "extra/.env.example",
+            ".env", ".env.example", "extra/.env", "extra/.env.example", "wwwroot/.ENV", "wwwroot/.ENV.EXAMPLE",
         })
         {
             var archive = Path.Combine(directory.Path, Guid.NewGuid().ToString("N") + ".zip");
@@ -414,8 +475,8 @@ public class WebUpdatePackageStagerTests
     {
         using var stream = File.OpenRead(archive);
         var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-        var asset = WebUpdatePackageStager.AppOnlyAssetName(rid)
-            ?? throw new InvalidOperationException($"No app-only asset for {rid}.");
+        var asset = WebUpdatePackageStager.UpdateAssetName(rid)
+            ?? throw new InvalidOperationException($"No Web update asset for {rid}.");
         return new WebUpdateManifest("v2rayN.WebAPI", version, commit, buildDate,
         [new WebUpdatePackage(rid, asset,
             $"https://github.com/winezer0/v2rayN/releases/download/{version}/{asset}",

@@ -2,6 +2,7 @@ using System.IO.MemoryMappedFiles;
 using System.Security.Cryptography;
 using System.Text;
 using v2rayN.WebAPI.Launcher;
+using v2rayN.WebAPI.Services;
 
 namespace v2rayN.WebAPI.Tests;
 
@@ -81,7 +82,39 @@ public class NativeWebUpdateFileSwapTests
         await File.Exists(Path.Combine(plan.BackupDirectory, ".env")).Should().BeFalse();
     }
 
-    private static async Task<NativeWebUpdatePlan> CreatePlanAsync(string root, bool includeNewIdentity)
+    [Test]
+    public async Task FailedHealthCheckRestoresThePreviousWebUiWithTheApi()
+    {
+        using var directory = new TemporaryDirectory();
+        var plan = await CreatePlanAsync(directory.Path, includeNewIdentity: true, includeWebUi: true);
+        var previousWebUiSha256 = WebUiBuildIdentity.ReadSha256(Path.Combine(plan.InstallDirectory, "wwwroot"));
+        NativeWebUpdateHelper.CopyCurrentAppToBackup(plan);
+
+        var rollback = await NativeWebUpdateWorkflow.ApplyAsync(
+            () => { NativeWebUpdateHelper.SwapCandidateAppIntoPlace(plan); return Task.CompletedTask; },
+            async () =>
+            {
+                await (await File.ReadAllTextAsync(Path.Combine(plan.InstallDirectory, "wwwroot", "index.html")))
+                    .Should().BeEqualTo("new-web-ui");
+                await WebUiBuildIdentity.ReadSha256(Path.Combine(plan.InstallDirectory, "wwwroot"))
+                    .Should().BeEqualTo(plan.ExpectedWebUiSha256);
+                return false;
+            },
+            () => { NativeWebUpdateHelper.RestorePreviousApp(plan); return Task.CompletedTask; },
+            () => Task.FromResult(true),
+            _ => { },
+            () => Task.CompletedTask);
+
+        await rollback.Success.Should().BeFalse();
+        await rollback.RollbackSucceeded.Should().BeTrue();
+        await (await File.ReadAllTextAsync(Path.Combine(plan.InstallDirectory, "wwwroot", "index.html")))
+            .Should().BeEqualTo("old-web-ui");
+        await WebUiBuildIdentity.ReadSha256(Path.Combine(plan.InstallDirectory, "wwwroot"))
+            .Should().BeEqualTo(previousWebUiSha256);
+        await Directory.Exists(Path.Combine(plan.BackupDirectory, "wwwroot")).Should().BeFalse();
+    }
+
+    private static async Task<NativeWebUpdatePlan> CreatePlanAsync(string root, bool includeNewIdentity, bool includeWebUi = false)
     {
         var install = Path.Combine(root, "native");
         var parent = Path.GetDirectoryName(install)!;
@@ -104,6 +137,15 @@ public class NativeWebUpdateFileSwapTests
             await File.WriteAllTextAsync(Path.Combine(candidate, "v2rayN.WebAPI.build.json"), "new-identity");
         }
 
+        string? expectedWebUiSha256 = null;
+        if (includeWebUi)
+        {
+            expectedWebUiSha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            await WriteWebUiAsync(Path.Combine(install, "wwwroot"), "old-web-ui",
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+            await WriteWebUiAsync(Path.Combine(candidate, "wwwroot"), "new-web-ui", expectedWebUiSha256);
+        }
+
         return new NativeWebUpdatePlan(
             install,
             candidate,
@@ -116,7 +158,16 @@ public class NativeWebUpdateFileSwapTests
             Rid,
             "7.25.2-web.1",
             Path.Combine(root, "runtime-intent.json"),
-            Path.Combine(root, "update-progress.json"));
+            Path.Combine(root, "update-progress.json"),
+            ExpectedWebUiSha256: expectedWebUiSha256);
+    }
+
+    private static async Task WriteWebUiAsync(string root, string title, string sha256)
+    {
+        Directory.CreateDirectory(root);
+        await File.WriteAllTextAsync(Path.Combine(root, "index.html"), title);
+        await File.WriteAllTextAsync(Path.Combine(root, WebUiBuildIdentity.FileName),
+            "{\"product\":\"v2rayN-WebUI\",\"sha256\":\"" + sha256 + "\"}");
     }
 
     private static async Task<string> HashDirectoryAsync(string path)

@@ -293,7 +293,7 @@ jobs:
             -Mode update `
             -PreviousPublishDirectory (Join-Path $env:RUNNER_TEMP 'v2rayN.WebAPI-win-x64-previous') `
             -CandidatePublishDirectory (Join-Path $env:RUNNER_TEMP 'v2rayN.WebAPI-win-x64')
-      - name: Package and smoke-test Windows full-install and app-only ZIPs
+      - name: Package and smoke-test Windows full-install and API/WebUI update ZIPs
         if: inputs.release_tag != ''
         shell: pwsh
         run: |
@@ -301,15 +301,15 @@ jobs:
           $dist = Join-Path $env:RUNNER_TEMP 'v2rayN.WebAPI-win-x64-dist'
           python v2rayN/v2rayN.WebAPI/Scripts/web-release-assets.py package --rid win-x64 --publish $publishDirectory --dist $dist
           $fullZip = Join-Path $dist 'v2rayN-windows-64-WebAPI.zip'
-          $appOnlyZip = Join-Path $dist 'v2rayN-windows-64-WebAPI-update.zip'
-          if (-not (Test-Path -LiteralPath $fullZip -PathType Leaf) -or -not (Test-Path -LiteralPath $appOnlyZip -PathType Leaf)) {
+          $updateZip = Join-Path $dist 'v2rayN-windows-64-WebAPI-update.zip'
+          if (-not (Test-Path -LiteralPath $fullZip -PathType Leaf) -or -not (Test-Path -LiteralPath $updateZip -PathType Leaf)) {
             throw 'Windows release ZIPs were not created.'
           }
           $extracted = Join-Path $env:RUNNER_TEMP 'v2rayN-windows-64-WebAPI-smoke'
           Expand-Archive -LiteralPath $fullZip -DestinationPath $extracted -Force
           & ./v2rayN/v2rayN.WebAPI/Tests/Integration/Test-Windows.ps1 -Mode startup -PublishDirectory $extracted
           "Windows full-install ZIP: $fullZip"
-          "Windows app-only update ZIP: $appOnlyZip"
+          "Windows API/WebUI update ZIP: $updateZip"
       - uses: actions/upload-artifact@v7
         if: inputs.release_tag != ''
         with:
@@ -417,7 +417,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "sing-box.exe smoke failed: $LASTEXITCODE" }
           & (Join-Path $destinationBin 'mihomo\mihomo.exe') -v
           if ($LASTEXITCODE -ne 0) { throw "mihomo.exe smoke failed: $LASTEXITCODE" }
-      - name: Package Windows ARM64 full-install and app-only ZIPs
+      - name: Package Windows ARM64 full-install and API/WebUI update ZIPs
         if: inputs.release_tag != ''
         shell: pwsh
         run: |
@@ -425,15 +425,15 @@ jobs:
           $dist = Join-Path $env:RUNNER_TEMP 'v2rayN.WebAPI-win-arm64-dist'
           python v2rayN/v2rayN.WebAPI/Scripts/web-release-assets.py package --rid win-arm64 --publish $publishDirectory --dist $dist
           $fullZip = Join-Path $dist 'v2rayN-windows-arm64-WebAPI.zip'
-          $appOnlyZip = Join-Path $dist 'v2rayN-windows-arm64-WebAPI-update.zip'
-          if (-not (Test-Path -LiteralPath $fullZip -PathType Leaf) -or -not (Test-Path -LiteralPath $appOnlyZip -PathType Leaf)) {
+          $updateZip = Join-Path $dist 'v2rayN-windows-arm64-WebAPI-update.zip'
+          if (-not (Test-Path -LiteralPath $fullZip -PathType Leaf) -or -not (Test-Path -LiteralPath $updateZip -PathType Leaf)) {
             throw 'Windows ARM64 release ZIPs were not created.'
           }
           $extracted = Join-Path $env:RUNNER_TEMP 'v2rayN-windows-arm64-WebAPI-smoke'
           Expand-Archive -LiteralPath $fullZip -DestinationPath $extracted -Force
           & ./v2rayN/v2rayN.WebAPI/Tests/Integration/Test-Windows.ps1 -Mode startup -PublishDirectory $extracted
           "Windows ARM64 full-install ZIP: $fullZip"
-          "Windows ARM64 app-only update ZIP: $appOnlyZip"
+          "Windows ARM64 API/WebUI update ZIP: $updateZip"
       - uses: actions/upload-artifact@v7
         if: inputs.release_tag != ''
         with:

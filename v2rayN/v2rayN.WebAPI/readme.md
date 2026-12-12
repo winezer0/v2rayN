@@ -8,7 +8,7 @@
 
 ## 启动 API
 
-Linux x64 和 ARM64 的原生安装包及仅应用更新包要求 **glibc 2.39 或更高版本**。
+Linux x64 和 ARM64 的原生安装包及自更新包要求 **glibc 2.39 或更高版本**。
 
 原生安装时，解压 API 完整发布包，并在安装目录启动程序：
 
@@ -125,14 +125,14 @@ bash Scripts/verify.sh
 
 发布目标会对 `v2rayN-WebUI` 执行 `npm ci` 和 `npm run build`，再把 `dist/` 文件复制到发布目录的 `wwwroot/`。原生发布脚本也会加入对应平台的 Core/数据包，除非设置 `V2RAYN_SKIP_CORE_BUNDLE=true`。
 
-要在本机生成 Linux x64 完整安装包和仅应用更新包，在此 WebAPI 目录中运行：
+要在本机生成 Linux x64 完整安装包和 API/WebUI 更新包，在此 WebAPI 目录中运行：
 
 ```sh
 python3 Scripts/web-release-assets.py package \
   --rid linux-x64 --publish publish/linux-x64 --dist publish/dist
 ```
 
-该命令会生成 `publish/dist/v2rayN-linux-64-WebAPI.zip`（完整安装包）和 `publish/dist/v2rayN-linux-64-WebAPI-update.zip`（仅应用更新包）。完整包包含 `wwwroot/` 下的已编译 UI、Core/数据包和 `.env.example`。仅应用更新包只含 API 可执行文件及构建标识，用于更新现有安装，不含 UI 或 Core 文件。
+该命令会生成 `publish/dist/v2rayN-linux-64-WebAPI.zip`（完整安装包）和 `publish/dist/v2rayN-linux-64-WebAPI-update.zip`（API/WebUI 更新包）。完整包包含 `wwwroot/` 下的已编译 UI、Core/数据包和 `.env.example`。更新包包含 API 可执行文件、构建标识和内置 `wwwroot/` 静态文件，不含 Core、用户数据或凭据。使用独立 WebUI 目录的部署仍按原有流程管理静态文件；API 自更新只替换 API。
 
 完整 Linux 包的安装与启动方式：
 
@@ -158,7 +158,7 @@ chmod 600 .env
 
 `Tests/Integration/test-native-update-regression.sh <native-publish-directory>` 会使用仅供测试的程序集元数据故意改变候选包的捆绑布局；只按版本号构造的测试样本可能掩盖此类故障。测试会检查实际替换、回滚、无效可执行文件拒绝和工作进程清理，并包含在 `Scripts/verify.sh` 中。
 
-**使用旧版辅助程序的 Linux 安装需要手动完整重装一次。** 现有运行中的旧辅助程序无法从候选更新包获得此修复。请停止实例，备份可执行文件、构建标识、数据和 `.env`，再安装修复后的 API 完整包。旧版更新失败时，请保留之前应用的备份，并确认恢复版本健康后再删除备份。systemd/容器部署只能检查更新，需要重新部署。
+**使用旧版 WebAPI 自更新器的安装需要手动升级一次。** 旧更新器不能安装包含 wwwroot/ 的 API/WebUI 更新包；Linux 上早于辅助程序隔离修复的版本也无法通过自更新获得该修复。请停止实例，备份可执行文件、构建标识、数据和 .env，再用新版完整包替换应用文件并恢复保留的数据。若旧版自更新此前失败，请保留旧应用备份，确认恢复版本健康后再清理。新更新器会在同一事务中替换 API 和内置 WebUI；独立 WebUI 目录仍按原流程管理静态文件，容器部署继续整体重新部署。
 
 ## 产品标识与更新迁移
 
@@ -188,15 +188,15 @@ API 管理的 `SelectedCoreTypes` 和 `CheckPreReleaseCoreTypes` 中 `v2rayN.Web
 
 WebAPI 发布统一由 `.github/workflows/release.yml` 处理。手动发布时，在 Actions 中选择 `Release v2rayN.WebAPI`，从 `master` 运行并输入版本号；构建与验收通过后，工作流会将 tag 建立在本次验证的提交上并发布资产。也可直接推送版本 tag 自动发布。版本使用 `MAJOR.MINOR.PATCH`，可带 `-prerelease` 后缀，例如 `8.0.3` 或 `8.0.3-beta.2`；不加 `v` 前缀或 `+build` 元数据。tag 必须指向已合入 `master` 的提交。
 
-签名是可选项。配置 `GPG_PRIVATE_KEY` 后，同一发布流程会签名资产、上传分离的 `.sig` 文件和对应公钥；未配置时照常发布未签名资产。WebAPI 资产名按 RID 区分。CI 发布 Linux x64/ARM64 和 Windows x64/ARM64；RISC-V 与 LoongArch 的打包元数据仍可供手工或外部打包使用。Windows x64/ARM64 提供完整安装包和仅应用更新包；不构建 Windows 容器。
+签名是可选项。配置 `GPG_PRIVATE_KEY` 后，同一发布流程会签名资产、上传分离的 `.sig` 文件和对应公钥；未配置时照常发布未签名资产。WebAPI 资产名按 RID 区分。CI 发布 Linux x64/ARM64 和 Windows x64/ARM64；RISC-V 与 LoongArch 的打包元数据仍可供手工或外部打包使用。Windows x64/ARM64 提供完整安装包和 API/WebUI 更新包；不构建 Windows 容器。
 
-API 发布提供按架构区分的完整安装 ZIP、仅应用更新 ZIP，以及 `WebAPI-update.json`：
+API 发布提供按架构区分的完整安装 ZIP、API/WebUI 更新 ZIP，以及 `WebAPI-update.json`：
 
 - `v2rayN-linux-64-WebAPI.zip` / `v2rayN-linux-arm64-WebAPI.zip`：API、运行时文件、`.env.example` 和 Core 包。
-- `v2rayN-linux-64-WebAPI-update.zip` / `v2rayN-linux-arm64-WebAPI-update.zip`：仅 API 可执行文件和构建标识；不含用户数据、Core 文件、凭据或其他无关文件。
+- `v2rayN-linux-64-WebAPI-update.zip` / `v2rayN-linux-arm64-WebAPI-update.zip`：API 可执行文件、构建标识和内置 WebUI 静态文件；不含用户数据、Core 文件或凭据。
 - `v2rayN-windows-64-WebAPI.zip` / `v2rayN-windows-arm64-WebAPI.zip`：Windows API、运行时/Core 文件和 `.env.example`。
-- `v2rayN-windows-64-WebAPI-update.zip` / `v2rayN-windows-arm64-WebAPI-update.zip`：仅 Windows API 可执行文件和构建标识；不含用户数据、Core 文件、凭据或其他无关文件。
-- `WebAPI-update.json`：版本、提交号、各 RID 的资产名、大小和 SHA-256 摘要。当前构建不认识的 RID 条目会被忽略，不会导致整个清单被拒绝。
+- `v2rayN-windows-64-WebAPI-update.zip` / `v2rayN-windows-arm64-WebAPI-update.zip`：Windows API 可执行文件、构建标识和内置 WebUI 静态文件；不含用户数据、Core 文件或凭据。
+- `WebAPI-update.json`：版本、提交号、WebUI 指纹、各 RID 的资产名、大小和 SHA-256 摘要。当前构建不认识的 RID 条目会被忽略，不会导致整个清单被拒绝。
 
 Docker/Podman 使用随仓库提供的 `Containerfile`，它只构建 API 和 Core 运行时。临时 `core-assets` 构建阶段会安装 Python 3 以解包 Core 资源；Python 不会被打包到最终运行镜像中。Compose 示例要求设置非空 Management Key。
 

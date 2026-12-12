@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release packaging dry-run: validates Linux/Windows full-install and app-only ZIP boundaries
+# Release packaging dry-run: validates Linux/Windows full-install and API/WebUI update ZIP boundaries
 # plus the WebAPI-update.json manifest using small fixtures, without publishing anything.
 set -euo pipefail
 
@@ -23,7 +23,9 @@ make_publish_fixture() {
     sing_box="bin/sing_box/sing-box.exe"
     mihomo="bin/mihomo/mihomo.exe"
   fi
-  mkdir -p "$publish/bin/xray" "$publish/bin/sing_box" "$publish/bin/mihomo" "$publish/bin/srss"
+  mkdir -p "$publish/bin/xray" "$publish/bin/sing_box" "$publish/bin/mihomo" "$publish/bin/srss" "$publish/wwwroot/assets"
+  printf '<!doctype html><title>v2rayN</title>\n' > "$publish/wwwroot/index.html"
+  printf 'window.v2rayN = true;\n' > "$publish/wwwroot/assets/app.js"
   if [[ -n "$pe_machine" ]]; then
     python3 - "$publish/$app_executable" "$publish/$xray" "$publish/$sing_box" "$publish/$mihomo" "$pe_machine" <<'PY'
 from pathlib import Path
@@ -60,7 +62,7 @@ PY
   for asset in "${assets[@]}"; do
     printf 'asset\n' > "$publish/$asset"
   done
-  # User data that must never leak into the app-only self-update package.
+  # User data that must never leak into the API/WebUI self-update package.
   mkdir -p "$publish/guiConfigs" "$publish/guiLogs" "$publish/WebAPIData"
   printf 'config\n' > "$publish/guiConfigs/guiNConfig.json"
   printf 'log\n' > "$publish/guiLogs/app.log"
@@ -119,6 +121,7 @@ test "$full_windows_arm64" = "v2rayN-windows-arm64-WebAPI.zip"
 test "$update_windows_arm64" = "v2rayN-windows-arm64-WebAPI-update.zip"
 
 python3 - "$temporary/dist/$full_x64" "$temporary/dist/$update_x64" "$temporary/dist/$full_windows" "$temporary/dist/$update_windows" "$web_root/.env.example" <<'PY'
+import json
 from pathlib import Path
 import sys
 import zipfile
@@ -127,6 +130,7 @@ full, update, full_windows, update_windows, env_example_source = sys.argv[1:]
 with zipfile.ZipFile(full) as archive:
     names = archive.namelist()
     env_example_data = archive.read(".env.example")
+    full_web_ui_identity = json.loads(archive.read("wwwroot/v2rayN-WebUI.build.json"))
 for required in ("v2rayN.WebAPI", "v2rayN.WebAPI.build.json", ".env.example", "bin/xray/xray"):
     assert required in names, required
 assert names.count(".env.example") == 1, names
@@ -135,7 +139,12 @@ assert not any(".env" in name.split("/") for name in names), names
 assert not any(".env.example" in name.split("/") and name != ".env.example" for name in names), names
 with zipfile.ZipFile(update) as archive:
     update_names = set(archive.namelist())
-assert update_names == {"v2rayN.WebAPI", "v2rayN.WebAPI.build.json"}, update_names
+    update_web_ui_identity = json.loads(archive.read("wwwroot/v2rayN-WebUI.build.json"))
+assert update_names == {
+    "v2rayN.WebAPI", "v2rayN.WebAPI.build.json", "wwwroot/index.html", "wwwroot/assets/app.js",
+    "wwwroot/v2rayN-WebUI.build.json",
+}, update_names
+assert update_web_ui_identity == full_web_ui_identity, (update_web_ui_identity, full_web_ui_identity)
 assert not any(segment in (".env", ".env.example") for name in update_names for segment in name.split("/")), update_names
 assert not any(name.startswith(("bin/", "guiConfigs/", "guiLogs/", "WebAPIData/")) for name in update_names), update_names
 with zipfile.ZipFile(full_windows) as archive:
@@ -147,7 +156,10 @@ with zipfile.ZipFile(full_windows) as archive:
     assert not any(name.split("/")[-1] == ".env" for name in windows_names), windows_names
 with zipfile.ZipFile(update_windows) as archive:
     windows_update_names = set(archive.namelist())
-assert windows_update_names == {"v2rayN.WebAPI.exe", "v2rayN.WebAPI.build.json"}, windows_update_names
+assert windows_update_names == {
+    "v2rayN.WebAPI.exe", "v2rayN.WebAPI.build.json", "wwwroot/index.html", "wwwroot/assets/app.js",
+    "wwwroot/v2rayN-WebUI.build.json",
+}, windows_update_names
 process = __import__("subprocess").run(["unzip", "-l", update], capture_output=True, text=True)
 assert process.returncode == 0, process.stderr
 
@@ -194,6 +206,7 @@ assert manifest["product"] == "v2rayN.WebAPI", manifest
 assert manifest["version"] == "7.25.3", manifest
 assert manifest["commit"] == "0123456789abcdef", manifest
 assert manifest["buildDate"] == "2026-09-28T00:00:00Z", manifest
+assert len(manifest["webUiSha256"]) == 64, manifest
 expected = {
     "linux-x64": asset_x64,
     "linux-arm64": asset_arm64,
@@ -241,7 +254,7 @@ if python3 "$web_root/Scripts/web-update-manifest.py" verify \
   exit 1
 fi
 
-# The embedded v2rayN.WebAPI.build.json must match the manifest, and the app-only ZIP boundary
+# The embedded build identities must match the manifest, and the API/WebUI ZIP boundary
 # must reject forbidden files, links, duplicates, and path traversal. Each variant regenerates
 # the manifest from the tampered archive so SHA-256 and size stay self-consistent and only the
 # identity/layout cross-check can fail.
@@ -316,6 +329,7 @@ write_variant("rid", identity_transform(field="rid", value="linux-arm64"))
 write_variant("missing-identity", identity_transform(drop=True))
 write_variant("invalid-json", identity_transform(invalid=True))
 write_variant("embedded-bin", appended("bin/xray/xray", b"#!/bin/sh\nexit 0\n"))
+write_variant("environment-file", appended("wwwroot/.ENV", b"V2RAYN_WEB_API_KEY=must-not-ship\n"))
 write_variant("symlink", appended("extra/vendor.dat", b"/etc/passwd", symlink=True))
 write_variant("duplicate", appended(identity_name, identity_data))
 write_variant("traversal", appended("../outside.txt", b"nope"))
@@ -323,7 +337,7 @@ print(f"prepared identity tamper variants in {out_root}")
 PY
 
 for variant in \
-  version commit build-date rid missing-identity invalid-json \
+  version commit build-date rid missing-identity invalid-json environment-file \
   embedded-bin symlink duplicate traversal; do
   if python3 "$web_root/Scripts/web-update-manifest.py" write \
     --version 7.25.3 \
@@ -336,8 +350,8 @@ for variant in \
     echo "Expected the $variant identity tamper to be rejected" >&2
     exit 1
   fi
-  if ! grep -q "app-only archive $update_x64" "$temporary/identity-tamper/$variant.log"; then
-    echo "The $variant identity tamper was rejected without naming the app-only archive" >&2
+  if ! grep -q "update archive $update_x64" "$temporary/identity-tamper/$variant.log"; then
+    echo "The $variant identity tamper was rejected without naming the update archive" >&2
     cat "$temporary/identity-tamper/$variant.log" >&2
     exit 1
   fi

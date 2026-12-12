@@ -19,7 +19,8 @@ internal sealed record NativeWebUpdatePlan(
     string PreviousVersion,
     string RuntimeIntentPath,
     string ProgressPath,
-    bool CoreWasRunning = false);
+    bool CoreWasRunning = false,
+    string? ExpectedWebUiSha256 = null);
 
 internal sealed record WebUpdateProgressState(
     string Phase,
@@ -396,6 +397,8 @@ internal static class NativeWebUpdateHelper
             || !WebUpdatePackageStager.IsSupportedRid(plan.Rid)
             || plan.Rid != System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier
             || string.IsNullOrWhiteSpace(plan.ExpectedCommit)
+            || plan.ExpectedWebUiSha256 is { } webUiSha
+                && (webUiSha.Length != 64 || !webUiSha.All(Uri.IsHexDigit))
             || !WebProbeUriResolver.IsProbeableLoopbackUri(plan.HealthUri))
         {
             throw new InvalidDataException("The update plan has an unsupported target or identity.");
@@ -434,6 +437,33 @@ internal static class NativeWebUpdateHelper
             throw new InvalidDataException("The update plan paths or staged application files are invalid.");
         }
         EnsureNoLinks(plan.CandidateDirectory);
+        if (plan.ExpectedWebUiSha256 is { } expectedWebUiSha256)
+        {
+            var candidateWebRoot = Path.Combine(plan.CandidateDirectory, "wwwroot");
+            if (!Directory.Exists(candidateWebRoot)
+                || !File.Exists(Path.Combine(candidateWebRoot, "index.html"))
+                || !string.Equals(WebUiBuildIdentity.ReadSha256(candidateWebRoot), expectedWebUiSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("The staged WebUI does not match the verified update plan.");
+            }
+
+            var installedWebRoot = Path.Combine(install, "wwwroot");
+            if (File.Exists(installedWebRoot)
+                || new FileInfo(installedWebRoot).LinkTarget is not null
+                || new DirectoryInfo(installedWebRoot).LinkTarget is not null
+                || Directory.Exists(installedWebRoot) && (File.GetAttributes(installedWebRoot) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidDataException("The installed WebUI directory is not a regular directory.");
+            }
+            if (Directory.Exists(installedWebRoot))
+            {
+                EnsureNoLinks(installedWebRoot);
+            }
+            if (Directory.Exists(Path.Combine(plan.BackupDirectory, "wwwroot")))
+            {
+                throw new InvalidDataException("The WebUI backup path already exists.");
+            }
+        }
         WebUpdatePackageStager.RequireNativeExecutable(Path.Combine(plan.CandidateDirectory, executableName), plan.Rid);
         var identity = JsonSerializer.Deserialize<WebUpdatePackageIdentity>(
             File.ReadAllText(Path.Combine(plan.CandidateDirectory, "v2rayN.WebAPI.build.json")), JsonOptions);
@@ -575,6 +605,26 @@ internal static class NativeWebUpdateHelper
             () => File.Move(Path.Combine(candidate, "v2rayN.WebAPI.build.json"), installedIdentity, overwrite: true),
             $"Replacing the installed Web build identity '{installedIdentity}'");
         SetExecutableMode(installedExecutable);
+
+        if (plan.ExpectedWebUiSha256 is not null)
+        {
+            var installedWebRoot = Path.Combine(install, "wwwroot");
+            var candidateWebRoot = Path.Combine(candidate, "wwwroot");
+            var backupWebRoot = Path.Combine(plan.BackupDirectory, "wwwroot");
+            if (Directory.Exists(installedWebRoot))
+            {
+                WithTransientFileRetry(
+                    () => Directory.Move(installedWebRoot, backupWebRoot),
+                    $"Backing up the installed WebUI directory '{installedWebRoot}'");
+            }
+            WithTransientFileRetry(
+                () => Directory.Move(candidateWebRoot, installedWebRoot),
+                $"Replacing the installed WebUI directory '{installedWebRoot}'");
+            if (!string.Equals(WebUiBuildIdentity.ReadSha256(installedWebRoot), plan.ExpectedWebUiSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("The installed WebUI does not match the verified update identity.");
+            }
+        }
     }
 
     internal static void RestorePreviousApp(NativeWebUpdatePlan plan)
@@ -592,40 +642,101 @@ internal static class NativeWebUpdateHelper
         var restoredIdentity = restoredExecutable + ".build.json";
         var installedExecutable = Path.Combine(install, executableName);
         var installedIdentity = Path.Combine(install, "v2rayN.WebAPI.build.json");
+        Exception? restoreException = null;
         try
         {
-            // Never truncate an executable inode: the single-file helper may still
-            // have bundled assemblies mapped from it. Restore by atomic rename,
-            // just like the forward swap, so existing mappings remain unchanged.
-            WithTransientFileRetry(
-                () => File.Copy(Path.Combine(backup, executableName), restoredExecutable),
-                $"Staging the previous Web executable '{restoredExecutable}'");
-            if (File.Exists(previousIdentity))
+            try
             {
+                if (!Directory.Exists(backup))
+                {
+                    throw new DirectoryNotFoundException("The previous Web application backup is missing.");
+                }
+
+                // Never truncate an executable inode: the single-file helper may still
+                // have bundled assemblies mapped from it. Restore by atomic rename,
+                // just like the forward swap, so existing mappings remain unchanged.
                 WithTransientFileRetry(
-                    () => File.Copy(previousIdentity, restoredIdentity),
-                    $"Staging the previous Web build identity '{restoredIdentity}'");
+                    () => File.Copy(Path.Combine(backup, executableName), restoredExecutable),
+                    $"Staging the previous Web executable '{restoredExecutable}'");
+                if (File.Exists(previousIdentity))
+                {
+                    WithTransientFileRetry(
+                        () => File.Copy(previousIdentity, restoredIdentity),
+                        $"Staging the previous Web build identity '{restoredIdentity}'");
+                }
+
+                SetExecutableMode(restoredExecutable);
+                WithTransientFileRetry(
+                    () => File.Move(restoredExecutable, installedExecutable, overwrite: true),
+                    $"Restoring the previous Web executable '{installedExecutable}'");
+                if (File.Exists(restoredIdentity))
+                {
+                    WithTransientFileRetry(
+                        () => File.Move(restoredIdentity, installedIdentity, overwrite: true),
+                        $"Restoring the previous Web build identity '{installedIdentity}'");
+                }
+                else
+                {
+                    TryDeleteFile(installedIdentity);
+                }
+            }
+            catch (Exception exception)
+            {
+                restoreException = exception;
             }
 
-            SetExecutableMode(restoredExecutable);
-            WithTransientFileRetry(
-                () => File.Move(restoredExecutable, installedExecutable, overwrite: true),
-                $"Restoring the previous Web executable '{installedExecutable}'");
-            if (File.Exists(restoredIdentity))
+            try
             {
-                WithTransientFileRetry(
-                    () => File.Move(restoredIdentity, installedIdentity, overwrite: true),
-                    $"Restoring the previous Web build identity '{installedIdentity}'");
+                RestorePreviousWebUi(plan);
             }
-            else
+            catch (Exception exception)
             {
-                TryDeleteFile(installedIdentity);
+                restoreException = restoreException is null
+                    ? exception
+                    : new AggregateException("The previous Web application and WebUI could not both be restored.", restoreException, exception);
             }
         }
         finally
         {
             TryDeleteFile(restoredExecutable);
             TryDeleteFile(restoredIdentity);
+        }
+
+        if (restoreException is not null)
+        {
+            throw restoreException;
+        }
+    }
+
+    private static void RestorePreviousWebUi(NativeWebUpdatePlan plan)
+    {
+        if (plan.ExpectedWebUiSha256 is null)
+        {
+            return;
+        }
+
+        var installedWebRoot = Path.Combine(plan.InstallDirectory, "wwwroot");
+        var backupWebRoot = Path.Combine(plan.BackupDirectory, "wwwroot");
+        if (Directory.Exists(backupWebRoot))
+        {
+            if (Directory.Exists(installedWebRoot))
+            {
+                WithTransientFileRetry(
+                    () => Directory.Delete(installedWebRoot, recursive: true),
+                    $"Removing the failed WebUI directory '{installedWebRoot}'");
+            }
+            WithTransientFileRetry(
+                () => Directory.Move(backupWebRoot, installedWebRoot),
+                $"Restoring the previous WebUI directory '{installedWebRoot}'");
+            return;
+        }
+
+        if (Directory.Exists(installedWebRoot)
+            && string.Equals(WebUiBuildIdentity.ReadSha256(installedWebRoot), plan.ExpectedWebUiSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            WithTransientFileRetry(
+                () => Directory.Delete(installedWebRoot, recursive: true),
+                $"Removing the failed WebUI directory '{installedWebRoot}'");
         }
     }
 

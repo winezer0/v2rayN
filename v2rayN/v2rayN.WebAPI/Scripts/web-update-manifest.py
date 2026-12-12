@@ -4,9 +4,9 @@
 The manifest is published next to the v2rayN WebAPI Release assets. Every URL points at the
 release tag in the repository that produced the assets.
 
-Verification also opens each app-only archive and cross-checks its embedded
-`v2rayN.WebAPI.build.json` against the manifest. App-only archives contain only the API executable
-and build identity; unrelated files are neither packaged nor touched by self-update.
+Verification also opens each update archive and cross-checks its embedded API and WebUI build
+identities against the manifest. Update archives carry the API executable, API identity, and the
+bundled static WebUI; user data and Core files are neither packaged nor touched by self-update.
 
 Usage:
   web-update-manifest.py write --version 7.25.4 --repository winezer0/v2rayN --commit <sha> \
@@ -27,6 +27,7 @@ from pathlib import Path
 PRODUCT = "v2rayN.WebAPI"
 ASSET_MAP_PATH = Path(__file__).resolve().parent.parent / "Assets" / "web-assets.json"
 BUILD_IDENTITY_NAME = "v2rayN.WebAPI.build.json"
+WEB_UI_IDENTITY_NAME = "v2rayN-WebUI.build.json"
 APP_EXECUTABLE_NAMES = {
     "linux-x64": "v2rayN.WebAPI",
     "linux-arm64": "v2rayN.WebAPI",
@@ -114,30 +115,30 @@ def require_release_files(dist: Path, rids: list[str]) -> None:
 def normalize_member_path(archive_name: str, member_name: str) -> str:
     """Normalize an archive entry exactly like the Web runtime package stager does."""
     if not member_name or member_name.startswith("/") or "\\" in member_name or "\0" in member_name:
-        fail(f"app-only archive {archive_name} contains an invalid archive path: {member_name!r}")
+        fail(f"update archive {archive_name} contains an invalid archive path: {member_name!r}")
     segments = [segment for segment in member_name.split("/") if segment]
     if not segments or any(segment in (".", "..") or ":" in segment for segment in segments):
-        fail(f"app-only archive {archive_name} contains an invalid archive path: {member_name!r}")
+        fail(f"update archive {archive_name} contains an invalid archive path: {member_name!r}")
     return "/".join(segments)
 
 
 def app_member_allowed(path: str, rid: str) -> bool:
-    return path in (APP_EXECUTABLE_NAMES[rid], BUILD_IDENTITY_NAME)
+    return path in (APP_EXECUTABLE_NAMES[rid], BUILD_IDENTITY_NAME) or path.startswith("wwwroot/")
 
 
 def verify_windows_pe(stream, size: int, archive_name: str, expected_machine: int) -> None:
     if size < 64:
-        fail(f"app-only archive {archive_name} does not contain a Windows PE executable")
+        fail(f"update archive {archive_name} does not contain a Windows PE executable")
     dos_header = stream.read(64)
     if len(dos_header) != 64 or dos_header[:2] != b"MZ":
-        fail(f"app-only archive {archive_name} does not contain a Windows PE executable")
+        fail(f"update archive {archive_name} does not contain a Windows PE executable")
     pe_offset = int.from_bytes(dos_header[0x3C:0x40], "little")
     if pe_offset < 64 or pe_offset + 26 > size:
-        fail(f"app-only archive {archive_name} has a truncated Windows PE header")
+        fail(f"update archive {archive_name} has a truncated Windows PE header")
     stream.seek(pe_offset)
     pe_header = stream.read(26)
     if len(pe_header) != 26 or pe_header[:4] != b"PE\0\0":
-        fail(f"app-only archive {archive_name} has a truncated Windows PE header")
+        fail(f"update archive {archive_name} has a truncated Windows PE header")
     machine = int.from_bytes(pe_header[4:6], "little")
     sections = int.from_bytes(pe_header[6:8], "little")
     optional_size = int.from_bytes(pe_header[20:22], "little")
@@ -145,78 +146,126 @@ def verify_windows_pe(stream, size: int, archive_name: str, expected_machine: in
     optional_start = pe_offset + 24
     if (machine != expected_machine or sections == 0 or characteristics & 0x0002 == 0
             or optional_size < 2 or optional_start + optional_size > size):
-        fail(f"app-only archive {archive_name} executable is not a Windows PE32+ image for its declared runtime identifier")
+        fail(f"update archive {archive_name} executable is not a Windows PE32+ image for its declared runtime identifier")
     if int.from_bytes(pe_header[24:26], "little") != 0x20B:
-        fail(f"app-only archive {archive_name} executable is not a Windows PE32+ image for its declared runtime identifier")
+        fail(f"update archive {archive_name} executable is not a Windows PE32+ image for its declared runtime identifier")
 
 
-def verify_app_archive_identity(archive: Path, rid: str, version: str, commit: str, build_date: str) -> None:
-    """Cross-check the app-only ZIP layout and its embedded build identity.
+def web_ui_archive_hash(files: list[dict[str, object]]) -> str:
+    files.sort(key=lambda item: item["path"])
+    canonical = json.dumps(files, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
-    The archive must only carry the executable and its `v2rayN.WebAPI.build.json` identity. The
-    identity must match the release manifest exactly, mirroring the checks the Web runtime
-    performs before installing a self-update package.
-    """
+
+def verify_app_archive_identity(
+    archive: Path,
+    rid: str,
+    version: str,
+    commit: str,
+    build_date: str,
+    expected_web_ui_sha256: str | None = None,
+    require_web_ui: bool = False,
+) -> str | None:
+    """Validate archive contents, API identity, and (for new releases) the WebUI identity."""
     archive_name = archive.name
     executable_name = APP_EXECUTABLE_NAMES[rid]
+    includes_web_ui = expected_web_ui_sha256 is not None or require_web_ui
     seen: set[str] = set()
     identity_bytes: bytes | None = None
+    web_ui_identity_bytes: bytes | None = None
     executable_info: zipfile.ZipInfo | None = None
+    web_ui_files: list[dict[str, object]] = []
     entry_count = 0
     expanded_bytes = 0
     try:
         handle = zipfile.ZipFile(archive)
     except (OSError, zipfile.BadZipFile) as exc:
-        fail(f"app-only archive {archive_name} could not be read: {exc}")
+        fail(f"update archive {archive_name} could not be read: {exc}")
     with handle:
         for info in handle.infolist():
             entry_count += 1
             if entry_count > MAX_ARCHIVE_ENTRIES:
-                fail(f"app-only archive {archive_name} has more than {MAX_ARCHIVE_ENTRIES} entries")
+                fail(f"update archive {archive_name} has more than {MAX_ARCHIVE_ENTRIES} entries")
             path = normalize_member_path(archive_name, info.filename)
             if path in seen:
-                fail(f"app-only archive {archive_name} contains a duplicate archive path: {path}")
+                fail(f"update archive {archive_name} contains a duplicate archive path: {path}")
             seen.add(path)
             if not app_member_allowed(path, rid):
-                fail(f"app-only archive {archive_name} contains an entry outside the app-only layout: {path}")
+                fail(f"update archive {archive_name} contains an entry outside the WebAPI/WebUI update layout: {path}")
+            if path.startswith("wwwroot/") and not includes_web_ui:
+                fail(f"update archive {archive_name} includes WebUI files without a manifest WebUI identity")
             unix_type = (info.external_attr >> 16) & 0xF000
             if unix_type not in (0, 0x4000, 0x8000):
-                fail(f"app-only archive {archive_name} contains a link or special entry: {path}")
+                fail(f"update archive {archive_name} contains a link or special entry: {path}")
             if unix_type == 0x4000 or info.filename.endswith("/"):
-                continue
+                fail(f"update archive {archive_name} contains an unexpected directory entry: {path}")
+            if any(segment.casefold() in (".env", ".env.example") for segment in path.split("/")):
+                fail(f"update archive {archive_name} contains an environment file: {path}")
             expanded_bytes += info.file_size
             if expanded_bytes > MAX_EXPANDED_ARCHIVE_BYTES:
-                fail(f"app-only archive {archive_name} expands beyond the supported size")
+                fail(f"update archive {archive_name} expands beyond the supported size")
             if path == BUILD_IDENTITY_NAME:
                 identity_bytes = handle.read(info)
             elif path == executable_name:
                 executable_info = info
+            elif path == f"wwwroot/{WEB_UI_IDENTITY_NAME}":
+                web_ui_identity_bytes = handle.read(info)
+            elif path.startswith("wwwroot/"):
+                digest = hashlib.sha256()
+                with handle.open(info) as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                web_ui_files.append({
+                    "path": path.removeprefix("wwwroot/"),
+                    "sha256": digest.hexdigest(),
+                    "size": info.file_size,
+                })
         if rid in WINDOWS_PE_MACHINES and executable_info is not None:
             with handle.open(executable_info) as executable_stream:
                 verify_windows_pe(executable_stream, executable_info.file_size, archive_name, WINDOWS_PE_MACHINES[rid])
 
     for required in (executable_name, BUILD_IDENTITY_NAME):
         if required not in seen:
-            fail(f"app-only archive {archive_name} is missing {required}")
+            fail(f"update archive {archive_name} is missing {required}")
     if identity_bytes is None:
-        fail(f"app-only archive {archive_name} has an unreadable {BUILD_IDENTITY_NAME}")
+        fail(f"update archive {archive_name} has an unreadable {BUILD_IDENTITY_NAME}")
     if executable_info is None:
-        fail(f"app-only archive {archive_name} has an unreadable {executable_name}")
+        fail(f"update archive {archive_name} has an unreadable {executable_name}")
     try:
         identity = json.loads(identity_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        fail(f"app-only archive {archive_name} has an invalid {BUILD_IDENTITY_NAME}: {exc}")
+        fail(f"update archive {archive_name} has an invalid {BUILD_IDENTITY_NAME}: {exc}")
     if not isinstance(identity, dict):
-        fail(f"app-only archive {archive_name} has an invalid {BUILD_IDENTITY_NAME}: expected a JSON object")
+        fail(f"update archive {archive_name} has an invalid {BUILD_IDENTITY_NAME}: expected a JSON object")
 
     expected = {"product": PRODUCT, "version": version, "commit": commit, "buildDate": build_date, "rid": rid}
     for field, value in expected.items():
         actual = identity.get(field)
         if actual != value:
             fail(
-                f"app-only archive {archive_name} identity mismatch for {field}: "
+                f"update archive {archive_name} identity mismatch for {field}: "
                 f"{actual!r} does not match the manifest value {value!r}"
             )
+
+    if not includes_web_ui:
+        return None
+    required_web_ui_files = {"wwwroot/index.html", f"wwwroot/{WEB_UI_IDENTITY_NAME}"}
+    if not required_web_ui_files.issubset(seen):
+        missing = sorted(required_web_ui_files - seen)
+        fail(f"update archive {archive_name} is missing WebUI files: {', '.join(missing)}")
+    if web_ui_identity_bytes is None:
+        fail(f"update archive {archive_name} has an unreadable WebUI build identity")
+    try:
+        web_ui_identity = json.loads(web_ui_identity_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        fail(f"update archive {archive_name} has an invalid WebUI build identity: {exc}")
+    actual_web_ui_sha256 = web_ui_archive_hash(web_ui_files)
+    if (not isinstance(web_ui_identity, dict)
+            or web_ui_identity.get("product") != "v2rayN-WebUI"
+            or web_ui_identity.get("sha256") != actual_web_ui_sha256
+            or expected_web_ui_sha256 is not None and actual_web_ui_sha256 != expected_web_ui_sha256):
+        fail(f"update archive {archive_name} WebUI identity does not match its static files or manifest")
+    return actual_web_ui_sha256
 
 
 def package_entry(dist: Path, repository: str, version: str, rid: str) -> dict:
@@ -249,11 +298,21 @@ def build_manifest(
         fail("the manifest requires a real build date")
     rids = release_rids(excluded_rids)
     require_release_files(dist, rids)
+    web_ui_digests = {
+        verify_app_archive_identity(
+            dist / app_asset_name(rid), rid, version, commit, build_date, require_web_ui=True
+        )
+        for rid in rids
+    }
+    if len(web_ui_digests) != 1 or None in web_ui_digests:
+        fail("the runtime update archives do not contain the same valid WebUI build")
+    web_ui_sha256 = next(iter(web_ui_digests))
     return {
         "product": PRODUCT,
         "version": version,
         "commit": commit,
         "buildDate": build_date,
+        "webUiSha256": web_ui_sha256,
         "packages": [package_entry(dist, repository, version, rid) for rid in rids],
     }
 
@@ -282,6 +341,12 @@ def verify_manifest(
     if not isinstance(manifest.get("buildDate"), str) or not manifest["buildDate"]:
         fail(f"{manifest_path} has no build date")
 
+    web_ui_sha256 = manifest.get("webUiSha256")
+    if web_ui_sha256 is not None and (
+        not isinstance(web_ui_sha256, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", web_ui_sha256)
+    ):
+        fail(f"{manifest_path} has an invalid WebUI build identity")
+
     packages = manifest.get("packages")
     if not isinstance(packages, list) or len(packages) != len(rids):
         fail(f"{manifest_path} must contain exactly {len(rids)} packages")
@@ -299,12 +364,13 @@ def verify_manifest(
             fail(f"{manifest_path} has an unexpected asset for {rid}: {asset!r}")
         path = dist / asset
         if not path.is_file() or path.stat().st_size == 0:
-            fail(f"release asset is missing or empty: {path}")
+            fail(f"{manifest_path} references a missing or empty asset: {path}")
         data = path.read_bytes()
-        if package.get("sha256") != hashlib.sha256(data).hexdigest():
-            fail(f"sha256 mismatch for {asset}")
+        digest = hashlib.sha256(data).hexdigest()
+        if package.get("sha256") != digest:
+            fail(f"{manifest_path} checksum does not match {asset}")
         if package.get("size") != len(data):
-            fail(f"size mismatch for {asset}")
+            fail(f"{manifest_path} size does not match {asset}")
         url = package.get("url")
         if not isinstance(url, str):
             fail(f"missing asset URL for {rid}")
@@ -313,13 +379,18 @@ def verify_manifest(
             fail(f"asset URL is not an official release URL for this tag: {url}")
         if repository is not None and not url.startswith(f"https://github.com/{repository}/"):
             fail(f"asset URL does not use repository {repository}: {url}")
-        verify_app_archive_identity(path, rid, manifest_version, manifest["commit"], manifest["buildDate"])
+        actual_web_ui_sha256 = verify_app_archive_identity(
+            path, rid, manifest_version, manifest["commit"], manifest["buildDate"], web_ui_sha256
+        )
+        if web_ui_sha256 is not None and actual_web_ui_sha256 != web_ui_sha256:
+            fail(f"WebUI identity in {asset} does not match the top-level manifest")
         by_rid[rid] = package
 
     for rid in rids:
         if rid not in by_rid:
             fail(f"{manifest_path} is missing runtime {rid}")
     require_release_files(dist, rids)
+
 
 
 def write_manifest(args: argparse.Namespace) -> None:

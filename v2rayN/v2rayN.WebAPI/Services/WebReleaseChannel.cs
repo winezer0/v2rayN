@@ -5,7 +5,7 @@ namespace v2rayN.WebAPI.Services;
 /// <summary>
 /// Describes this build's v2rayN release channel used by the Web self-update.
 /// Releases use a semantic version tag (for example <c>7.25.3</c>) and carry
-/// <c>WebAPI-update.json</c> plus the app-only ZIP archives as additional release assets.
+/// <c>WebAPI-update.json</c> plus the API/WebUI update ZIP archives as additional release assets.
 /// </summary>
 internal static partial class WebReleaseChannel
 {

@@ -241,7 +241,7 @@ public sealed partial class V2rayRuntime
                     "This v2rayN.WebAPI release does not include a package for the current runtime identifier.",
                     "No package matches runtime " + currentRid + ".");
             }
-            var expectedAsset = WebUpdatePackageStager.AppOnlyAssetName(package.Rid);
+            var expectedAsset = WebUpdatePackageStager.UpdateAssetName(package.Rid);
             if (string.IsNullOrEmpty(expectedAsset)
                 || package.Asset != expectedAsset
                 || !selected.Assets.TryGetValue(package.Asset, out var releaseAsset)
@@ -253,14 +253,26 @@ public sealed partial class V2rayRuntime
             }
 
             var currentVersion = WebBuildIdentity.Current.Version;
-            var updateAvailable = WebUpdatePackageStager.IsUpdateAvailable(
+            var apiUpdateAvailable = WebUpdatePackageStager.IsUpdateAvailable(
                 currentVersion, manifest.Version, allowPrerelease, WebBuildIdentity.Current.Commit, manifest.Commit);
-            var detail = updateAvailable
+            var versionComparison = ServiceLib.Models.Dto.SemanticVersion.ParseOrZero(currentVersion)
+                .CompareTo(ServiceLib.Models.Dto.SemanticVersion.ParseOrZero(manifest.Version));
+            var webUiRoot = GetBundledWebUiRootPath();
+            var currentWebUiSha256 = webUiRoot is null ? null : WebUiBuildIdentity.ReadSha256(webUiRoot);
+            var webUiUpdateAvailable = WebUpdatePackageStager.IsBundledWebUiUpdateAvailable(
+                versionComparison,
+                package.IncludesWebUi,
+                webUiRoot is not null,
+                currentWebUiSha256,
+                manifest.WebUiSha256);
+            var updateAvailable = apiUpdateAvailable || webUiUpdateAvailable;
+            var detail = apiUpdateAvailable
                 ? "A newer v2rayN.WebAPI release is available."
-                : ServiceLib.Models.Dto.SemanticVersion.ParseOrZero(currentVersion)
-                    .CompareTo(ServiceLib.Models.Dto.SemanticVersion.ParseOrZero(manifest.Version)) > 0
-                    ? "This Web build is newer than the latest release in the selected channel."
-                    : "The v2rayN.WebAPI build is up to date.";
+                : webUiUpdateAvailable
+                    ? "A bundled WebUI update is available."
+                    : versionComparison > 0
+                        ? "This Web build is newer than the latest release in the selected channel."
+                        : "The v2rayN.WebAPI and bundled WebUI builds are up to date.";
             return new WebUpdateReleaseCheck(updateAvailable, manifest.Version, manifest.Commit, manifest, package, null, detail);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -389,11 +401,18 @@ public sealed partial class V2rayRuntime
                 throw new InvalidDataException("The staged v2rayN.WebAPI package has the wrong runtime identifier.");
             }
 
-            PublishWebUpdateProgress("staged", false, false, "The app-only package passed SHA-256, RID, identity, and archive checks.",
+            var webUiRoot = GetBundledWebUiRootPath();
+            var updateWebUi = check.Package.IncludesWebUi
+                && webUiRoot is not null
+                && !string.Equals(
+                    WebUiBuildIdentity.ReadSha256(webUiRoot),
+                    check.Manifest.WebUiSha256,
+                    StringComparison.OrdinalIgnoreCase);
+            PublishWebUpdateProgress("staged", false, false, "The API/WebUI package passed SHA-256, RID, identity, and archive checks.",
                 check.Manifest.Version, batch);
-            CopyVerifiedWebApp(packageDirectory, candidateDirectory, check.Package.Rid);
+            CopyVerifiedWebApp(packageDirectory, candidateDirectory, check.Package.Rid, updateWebUi);
             return new WebUpdateStage(archivePath, packageDirectory, candidateDirectory, backupDirectory,
-                installDirectory, check.Manifest, check.Package);
+                installDirectory, check.Manifest, check.Package, updateWebUi);
         }
         catch
         {
@@ -437,7 +456,8 @@ public sealed partial class V2rayRuntime
             WebBuildIdentity.Current.Version,
             runtimeIntentPath,
             progressPath,
-            wasRunning);
+            wasRunning,
+            stage.UpdateWebUi ? stage.Manifest.WebUiSha256 : null);
 
         await WriteRuntimeIntentAsync(runtimeIntentPath, runtimeIntent);
         try
@@ -510,6 +530,41 @@ public sealed partial class V2rayRuntime
             await DeleteRuntimeIntentAsync(runtimeIntentPath);
             TryDeleteFile(planPath);
             throw;
+        }
+    }
+
+    private string? GetBundledWebUiRootPath()
+    {
+        var executablePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var installDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath));
+            if (string.IsNullOrWhiteSpace(installDirectory))
+            {
+                return null;
+            }
+
+            var expectedRoot = Path.GetFullPath(Path.Combine(installDirectory, "wwwroot"));
+            var configuredRoot = _webHostEnvironment?.WebRootPath;
+            if (!string.IsNullOrWhiteSpace(configuredRoot)
+                && !string.Equals(
+                    Path.GetFullPath(configuredRoot),
+                    expectedRoot,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return expectedRoot;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
         }
     }
 
@@ -629,18 +684,40 @@ public sealed partial class V2rayRuntime
             interactiveLaunch: false).HostArguments;
     }
 
-    private static void CopyVerifiedWebApp(string source, string destination, string rid)
+    private static void CopyVerifiedWebApp(string source, string destination, string rid, bool includeWebUi)
     {
         Directory.CreateDirectory(destination);
         var executableName = WebUpdatePackageStager.ExecutableNameForRid(rid);
         File.Copy(Path.Combine(source, executableName), Path.Combine(destination, executableName));
         File.Copy(Path.Combine(source, "v2rayN.WebAPI.build.json"), Path.Combine(destination, "v2rayN.WebAPI.build.json"));
+        if (includeWebUi)
+        {
+            CopyDirectory(Path.Combine(source, "wwwroot"), Path.Combine(destination, "wwwroot"));
+        }
+
         if (OperatingSystem.IsLinux() && rid.StartsWith("linux-", StringComparison.Ordinal))
         {
             File.SetUnixFileMode(Path.Combine(destination, executableName),
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
                 | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        if (!Directory.Exists(source))
+        {
+            throw new DirectoryNotFoundException("The verified WebUI staging directory is missing.");
+        }
+
+        Directory.CreateDirectory(destination);
+        foreach (var sourceFile in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, sourceFile);
+            var destinationFile = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destinationFile)!);
+            File.Copy(sourceFile, destinationFile);
         }
     }
 
@@ -736,7 +813,8 @@ public sealed partial class V2rayRuntime
         string BackupDirectory,
         string InstallDirectory,
         WebUpdateManifest Manifest,
-        WebUpdatePackage Package)
+        WebUpdatePackage Package,
+        bool UpdateWebUi)
     {
         public bool TransferredToHelper { get; set; }
     }
