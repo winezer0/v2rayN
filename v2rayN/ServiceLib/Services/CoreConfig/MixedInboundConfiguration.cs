@@ -21,14 +21,14 @@ public static class MixedInboundConfiguration
         {
             Enabled = true, Port = inbound.LocalPort + (int)EInboundProtocol.socks2,
             UdpEnabled = inbound.UdpEnabled, RoutingTag = nameof(EInboundProtocol.socks2),
-            AuthenticationEnabled = false,
+            AuthenticationEnabled = true,
             User = inbound.User ?? string.Empty, Password = inbound.Pass ?? string.Empty,
         },
         "lan" => new()
         {
             Enabled = true, Port = inbound.LocalPort + (int)EInboundProtocol.socks3,
             AllowLANConn = true, UdpEnabled = inbound.UdpEnabled,
-            AuthenticationEnabled = !string.IsNullOrEmpty(inbound.User) && !string.IsNullOrEmpty(inbound.Pass),
+            AuthenticationEnabled = true,
             User = inbound.User ?? string.Empty, Password = inbound.Pass ?? string.Empty,
         },
         _ => throw new ArgumentException("Unknown legacy listener choice.", nameof(choice)),
@@ -39,6 +39,7 @@ public static class MixedInboundConfiguration
         if (inbound.AdditionalMixedInbound is { } existing)
         {
             if (existing.Port == 0) existing.Port = DefaultAdditionalPort(inbound.LocalPort);
+            existing.AuthenticationEnabled = true;
             return true;
         }
         if (NeedsChoice(inbound) && choice is not ("local-secondary" or "lan")) return false;

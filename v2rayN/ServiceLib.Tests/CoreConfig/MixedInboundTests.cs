@@ -47,7 +47,7 @@ public class MixedInboundTests
             await listeners[1]["listen"].ToString().Should().BeEqualTo("0.0.0.0");
             await listeners[0].Children.ContainsKey(new YamlScalarNode("users")).Should().BeEqualTo(!auth);
             await listeners[1]["udp"].ToString().Should().BeEqualTo(udp ? "true" : "false");
-            await ((YamlSequenceNode)listeners[1]["users"]).Children.Count.Should().BeEqualTo(auth ? 1 : 0);
+            await ((YamlSequenceNode)listeners[1]["users"]).Children.Count.Should().BeEqualTo(1);
             var stream = new YamlStream(new YamlDocument(yaml));
             using var writer = new StringWriter();
             stream.Save(writer, false);
@@ -73,12 +73,12 @@ public class MixedInboundTests
             {
                 await (listeners[0]!["settings"]!["accounts"]?.AsArray().Count ?? 0).Should().BeEqualTo(auth ? 0 : 1);
                 await listeners[1]!["settings"]!["udp"]!.GetValue<bool>().Should().BeEqualTo(udp);
-                await (listeners[1]!["settings"]!["accounts"]?.AsArray().Count ?? 0).Should().BeEqualTo(auth ? 1 : 0);
+                await (listeners[1]!["settings"]!["accounts"]?.AsArray().Count ?? 0).Should().BeEqualTo(1);
             }
             else
             {
                 await (listeners[0]!["users"]?.AsArray().Count ?? 0).Should().BeEqualTo(auth ? 0 : 1);
-                await (listeners[1]!["users"]?.AsArray().Count ?? 0).Should().BeEqualTo(auth ? 1 : 0);
+                await (listeners[1]!["users"]?.AsArray().Count ?? 0).Should().BeEqualTo(1);
                 await json["route"]!["rules"]!.AsArray().Any(rule => rule?["action"]?.ToString() == "reject"
                     && rule?["inbound"]?.AsArray().Any(tag => tag?.ToString() == "socks3") == true
                     && rule?["network"]?.AsArray().Any(network => network?.ToString() == "udp") == true).Should().BeEqualTo(!udp);

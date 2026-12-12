@@ -1471,8 +1471,7 @@ public sealed partial class V2rayRuntime
             if (new[] { 0, (int)EInboundProtocol.pac, (int)EInboundProtocol.api, (int)EInboundProtocol.api2 }
                 .Any(offset => input.LocalPort + offset == additional.Port))
                 return OperationView.Fail("inbound_mixed_port_conflict", ApiMessageKeys.SettingsInboundPortConflict);
-            if (additional.AuthenticationEnabled
-                && !MixedInboundConfiguration.ValidCredentials(additional.User, additional.Password))
+            if (!MixedInboundConfiguration.ValidCredentials(additional.User, additional.Password))
                 return OperationView.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired);
         }
 
@@ -1601,7 +1600,7 @@ public sealed partial class V2rayRuntime
 
     private static AdditionalMixedInboundSettingsView ToAdditionalMixedView(AdditionalMixedInboundItem item) =>
         new(item.Enabled, item.Port, item.AllowLANConn, item.UdpEnabled,
-            item.AuthenticationEnabled, item.User, !string.IsNullOrEmpty(item.Password), item.AllowLocalAccess);
+            item.User, !string.IsNullOrEmpty(item.Password), item.AllowLocalAccess);
 
     internal static MixedInboundAuthenticationItem ResolveLocalAuthentication(InboundSettingsInput input, InItem current)
     {
@@ -1634,7 +1633,7 @@ public sealed partial class V2rayRuntime
         item.AllowLANConn = extra.AllowLANConn;
         item.AllowLocalAccess = extra.AllowLocalAccess ?? item.AllowLocalAccess;
         item.UdpEnabled = extra.UdpEnabled;
-        item.AuthenticationEnabled = extra.AuthenticationEnabled;
+        item.AuthenticationEnabled = true;
         item.User = extra.User?.Trim() ?? "";
         if (!string.IsNullOrEmpty(extra.Password)) item.Password = extra.Password;
         else if (extra.ClearPassword) item.Password = "";

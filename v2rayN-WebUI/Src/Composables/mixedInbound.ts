@@ -25,6 +25,6 @@ export function additionalMixedError(form: Inbound, saved: Inbound = {}): string
   const port = Number(extra.port), local = Number(form.localPort)
   if ([local, local + 3, local + 4, local + 5].includes(port)
     || (form.shadowsocks?.enabled && Number(form.shadowsocks.port) === port)) return 'settings.inboundPortConflict'
-  if (extra.authenticationEnabled && !credentialsValid(extra)) return 'settings.mixedCredentialsRequired'
+  if (!credentialsValid(extra)) return 'settings.mixedCredentialsRequired'
   return null
 }

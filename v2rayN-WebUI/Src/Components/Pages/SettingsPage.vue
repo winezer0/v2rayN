@@ -106,14 +106,13 @@ const tabs = [
         <fieldset class="inbound-fields" :disabled="!state.inboundForm.additionalMixed.enabled">
           <div class="form-grid three-col">
             <label class="inbound-field">{{ t('settings.mixedPort') }}<input v-model.number="state.inboundForm.additionalMixed.port" type="number" min="1" max="65535" /></label>
-            <div class="inbound-field"><label for="additional-mixed-user">{{ t('settings.user') }}</label><GeneratedCredentialInput id="additional-mixed-user" v-model="state.inboundForm.additionalMixed.user" kind="username" :disabled="!state.inboundForm.additionalMixed.authenticationEnabled" /></div>
-            <div class="inbound-field"><label for="additional-mixed-password">{{ t('settings.pass') }}</label><GeneratedCredentialInput id="additional-mixed-password" v-model="state.inboundForm.additionalMixed.password" kind="password" :disabled="!state.inboundForm.additionalMixed.authenticationEnabled" :configured="state.inboundForm.additionalMixed.passwordConfigured" /></div>
+            <div class="inbound-field"><label for="additional-mixed-user">{{ t('settings.user') }}</label><GeneratedCredentialInput id="additional-mixed-user" v-model="state.inboundForm.additionalMixed.user" kind="username" /></div>
+            <div class="inbound-field"><label for="additional-mixed-password">{{ t('settings.pass') }}</label><GeneratedCredentialInput id="additional-mixed-password" v-model="state.inboundForm.additionalMixed.password" kind="password" :configured="state.inboundForm.additionalMixed.passwordConfigured" /></div>
           </div>
           <div class="inbound-options">
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.allowLANConn" />{{ t('settings.allowLan') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.allowLocalAccess" />{{ t('settings.allowLocalAccess') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.udpEnabled" />{{ t('settings.udp') }}</label>
-            <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.authenticationEnabled" />{{ t('settings.mixedAuthentication') }}</label>
           </div>
         </fieldset>
         <p v-if="mixedError" class="shadowsocks-password-error" role="alert">{{ t(mixedError) }}</p>

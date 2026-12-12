@@ -33,11 +33,7 @@ public partial class CoreConfigSingboxService
                     extra.tag = additional.RoutingTag;
                     extra.listen_port = additional.Port;
                     extra.listen = additional.AllowLANConn ? "0.0.0.0" : Global.Loopback;
-                    extra.users = null;
-                    if (additional.AuthenticationEnabled)
-                    {
-                        extra.users = [new() { username = additional.User, password = additional.Password }];
-                    }
+                    extra.users = [new() { username = additional.User, password = additional.Password }];
                     _coreConfig.inbounds.Add(extra);
                 }
 

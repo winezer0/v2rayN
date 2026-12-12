@@ -19,7 +19,7 @@ public class CoreRestartPreflightTests
     {
         var built = CreateBuiltContext();
         var context = built.MainResult.Context;
-        context.AppConfig.Inbound = [new InItem { LocalPort = 2080, AdditionalMixedInbound = new() { Enabled = true, Port = 33890, AuthenticationEnabled = false } }];
+        context.AppConfig.Inbound = [new InItem { LocalPort = 2080, AdditionalMixedInbound = new() { Enabled = true, Port = 33890, User = "admin", Password = "secret" } }];
         var inbound = context.AppConfig.Inbound[0];
         if (scenario == "migration")
         {
@@ -29,7 +29,7 @@ public class CoreRestartPreflightTests
             inbound.NewPort4LAN = true;
         }
         if (scenario == "conflict") inbound.AdditionalMixedInbound!.Port = inbound.LocalPort;
-        if (scenario == "credentials") inbound.AdditionalMixedInbound!.AuthenticationEnabled = true;
+        if (scenario == "credentials") inbound.AdditionalMixedInbound!.Password = "";
         if (scenario == "local-credentials") inbound.LocalMixedAuthentication.Enabled = true;
         if (scenario == "port") inbound.AdditionalMixedInbound!.Port = 65536;
         if (scenario == "unsupported")

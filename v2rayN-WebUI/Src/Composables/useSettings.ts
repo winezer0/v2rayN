@@ -42,7 +42,7 @@ export function useSettings(options: ApiServices & {
       destOverride: inb.destOverride || [],
       mixedMigrationChoice: '',
       localAuthentication: { enabled: false, user: '', ...inb.localAuthentication, password: '', clearPassword: false },
-      additionalMixed: { authenticationEnabled: true, ...inb.additionalMixed, allowLocalAccess: Boolean(inb.additionalMixed?.allowLocalAccess), port: initialAdditionalMixedPort(inb.additionalMixed?.port, inb.localPort), password: '', clearPassword: false },
+      additionalMixed: { ...inb.additionalMixed, allowLocalAccess: Boolean(inb.additionalMixed?.allowLocalAccess), port: initialAdditionalMixedPort(inb.additionalMixed?.port, inb.localPort), password: '', clearPassword: false },
       shadowsocks: {
         ...shadowsocks,
         allowLANConn: Boolean(shadowsocks.allowLANConn),

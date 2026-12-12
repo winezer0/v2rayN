@@ -82,7 +82,7 @@ export function buildInboundSettingsBody(inbound: Record<string, unknown>): Reco
     additionalMixed: {
       enabled: Boolean(extra.enabled), port: nullableNumber(extra.port),
       allowLANConn: Boolean(extra.allowLANConn), allowLocalAccess: Boolean(extra.allowLocalAccess), udpEnabled: Boolean(extra.udpEnabled),
-      authenticationEnabled: Boolean(extra.authenticationEnabled), user: extra.user || '',
+      user: extra.user || '',
       password: typeof extra.password === 'string' && extra.password !== '' ? extra.password : null,
       clearPassword: Boolean(extra.clearPassword),
     },

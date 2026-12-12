@@ -8,7 +8,7 @@ namespace v2rayN.WebAPI.Tests;
 public class AdditionalMixedInboundTests
 {
     [Test]
-    public async Task NewExtraDefaultsToAuthenticationAndExplicitOptOutIsRetained()
+    public async Task AuthenticationRemainsRequiredForLegacyDisabledConfiguration()
     {
         var inbound = new InItem { LocalPort = 2080 };
         MixedInboundConfiguration.Migrate(inbound);
@@ -17,13 +17,13 @@ public class AdditionalMixedInboundTests
         inbound.AdditionalMixedInbound.AuthenticationEnabled = false;
         var restored = JsonUtils.Deserialize<InItem>(JsonUtils.Serialize(inbound))!;
         MixedInboundConfiguration.Migrate(restored);
-        await restored.AdditionalMixedInbound!.AuthenticationEnabled.Should().BeFalse();
+        await restored.AdditionalMixedInbound!.AuthenticationEnabled.Should().BeTrue();
     }
 
     private static InboundSettingsInput Input(AdditionalMixedInboundSettingsInput? extra = null) =>
         new(2080, false, true, false, [], false, false, false, null, null, AdditionalMixed: extra);
-    private static AdditionalMixedInboundSettingsInput Extra(int? port = 2081, bool auth = false, string? password = null) =>
-        new(true, port, true, false, auth, "admin", password);
+    private static AdditionalMixedInboundSettingsInput Extra(int? port = 2081, string? password = null) =>
+        new(true, port, true, false, "admin", password);
 
     [Test]
     public async Task ExtraSettingsAreIndependentAndSecretsAreRetainedAndMasked()
@@ -31,14 +31,14 @@ public class AdditionalMixedInboundTests
         var config = SniffingSettingsIntegrationTests.CreateConfig();
         var inbound = config.Inbound[0];
         inbound.ShadowsocksInbound = new() { Enabled = true, Port = 20808, AllowLANConn = false, Password = "ss-secret" };
-        var input = Input(Extra(auth: true, password: "mixed-secret"));
+        var input = Input(Extra(password: "mixed-secret"));
         await V2rayRuntime.ValidateInboundSettingsInput(input, inbound).Should().BeNull();
         V2rayRuntime.ApplyInboundSettings(inbound, input);
         await inbound.AllowLANConn.Should().BeFalse();
         await inbound.AdditionalMixedInbound!.AllowLANConn.Should().BeTrue();
         await inbound.AdditionalMixedInbound.UdpEnabled.Should().BeFalse();
         await inbound.ShadowsocksInbound.AllowLANConn.Should().BeFalse();
-        var retained = Input(Extra(auth: true)) with { LocalPort = 3080 };
+        var retained = Input(Extra()) with { LocalPort = 3080 };
         V2rayRuntime.ApplyInboundSettings(inbound, retained);
         await inbound.AdditionalMixedInbound.Port.Should().BeEqualTo(2081);
         await inbound.AdditionalMixedInbound.Password.Should().BeEqualTo("mixed-secret");
@@ -58,7 +58,7 @@ public class AdditionalMixedInboundTests
             AdditionalMixedInbound = new() { Enabled = true, Port = 2081, AllowLANConn = true, AllowLocalAccess = false },
             ShadowsocksInbound = new() { Enabled = true, Port = 20808, AllowLANConn = false, AllowLocalAccess = true, Password = "ss-secret" },
         };
-        var oldClientInput = Input(Extra(port: 2081, auth: false)) with
+        var oldClientInput = Input(Extra(port: 2081)) with
         {
             Shadowsocks = new ShadowsocksInboundSettingsInput(true, 20808, true, "aes-256-gcm", null),
         };
@@ -104,11 +104,11 @@ public class AdditionalMixedInboundTests
     [Test]
     public async Task CredentialsMustBeCompleteAndSsPortsCannotCollide()
     {
-        await V2rayRuntime.ValidateInboundSettingsInput(Input(Extra(auth: true)), new())!.Code.Should().BeEqualTo("inbound_mixed_credentials_required");
+        await V2rayRuntime.ValidateInboundSettingsInput(Input(Extra()), new())!.Code.Should().BeEqualTo("inbound_mixed_credentials_required");
         var inbound = new InItem { ShadowsocksInbound = new() { Enabled = true, Port = 2081, Password = "secret" } };
-        await V2rayRuntime.ValidateInboundSettingsInput(Input(Extra()), inbound)!.Code.Should().BeEqualTo("inbound_shadowsocks_port_conflict");
+        await V2rayRuntime.ValidateInboundSettingsInput(Input(Extra(password: "valid-secret")), inbound)!.Code.Should().BeEqualTo("inbound_shadowsocks_port_conflict");
         inbound.AdditionalMixedInbound = new() { Enabled = true, Port = 2081, Password = "saved", User = "user", AuthenticationEnabled = true };
-        var clear = Input(Extra(auth: true) with { ClearPassword = true });
+        var clear = Input(Extra() with { ClearPassword = true });
         await V2rayRuntime.ValidateInboundSettingsInput(clear, inbound)!.Code.Should().BeEqualTo("inbound_mixed_credentials_required");
     }
 

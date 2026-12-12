@@ -104,8 +104,8 @@ public sealed partial class V2rayRuntime
             if (kind != "local" && (kind != "additional-mixed" || extra?.Enabled != true))
                 return ApiEnvelope<InboundShareView>.Fail("inbound_mixed_share_unavailable", ApiMessageKeys.SettingsMixedShareUnavailable);
             var port = kind == "local" ? inbound.LocalPort : extra!.Port;
-            var user = kind == "local" || extra?.AuthenticationEnabled != true ? "" : extra.User;
-            var password = kind == "local" || extra?.AuthenticationEnabled != true ? "" : extra.Password;
+            var user = kind == "additional-mixed" ? extra!.User : "";
+            var password = kind == "additional-mixed" ? extra!.Password : "";
             if (kind == "local" && inbound.LocalMixedAuthentication is { Enabled: true } localAuth)
             {
                 if (!ServiceLib.Services.CoreConfig.MixedInboundConfiguration.ValidCredentials(localAuth.User, localAuth.Password))
@@ -139,8 +139,8 @@ public sealed partial class V2rayRuntime
                     }
                 }
             }
-            if ((kind == "additional-mixed" && extra!.AuthenticationEnabled)
-                && (string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(password)))
+            if (kind == "additional-mixed"
+                && !ServiceLib.Services.CoreConfig.MixedInboundConfiguration.ValidCredentials(user, password))
                 return ApiEnvelope<InboundShareView>.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired);
             return CreateMixedInboundShare(port, user, password, input);
         }, cancellationToken);

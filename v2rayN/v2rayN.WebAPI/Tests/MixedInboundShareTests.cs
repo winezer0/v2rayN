@@ -50,7 +50,7 @@ public class MixedInboundShareTests
     }
 
     [Test]
-    public async Task ExtraShareUsesOnlyItsOwnEnabledAuthentication()
+    public async Task ExtraShareAlwaysUsesItsOwnAuthentication()
     {
         var config = SniffingSettingsIntegrationTests.CreateConfig();
         config.Inbound[0].AdditionalMixedInbound = new()
@@ -64,7 +64,7 @@ public class MixedInboundShareTests
         await SocksFmt.Resolve(result.Data!.Url, out _)!.Password.Should().BeEqualTo("retained-secret");
         config.Inbound[0].AdditionalMixedInbound.AuthenticationEnabled = false;
         result = await runtime.CreateMixedInboundShareAsync("additional-mixed", input);
-        await SocksFmt.Resolve(result.Data!.Url, out _)!.Password.Should().BeEqualTo("");
+        await SocksFmt.Resolve(result.Data!.Url, out _)!.Password.Should().BeEqualTo("retained-secret");
         config.Inbound[0].AdditionalMixedInbound.Enabled = false;
         await (await runtime.CreateMixedInboundShareAsync("additional-mixed", input)).Success.Should().BeFalse();
         await (await runtime.CreateMixedInboundShareAsync("unknown", input)).Success.Should().BeFalse();

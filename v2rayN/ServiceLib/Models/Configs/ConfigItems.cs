@@ -55,6 +55,7 @@ public class AdditionalMixedInboundItem
     public bool AllowLANConn { get; set; }
     public bool AllowLocalAccess { get; set; }
     public bool UdpEnabled { get; set; } = true;
+    // Retained for reading older config files; MixedInboundConfiguration always normalizes it to true.
     public bool AuthenticationEnabled { get; set; } = true;
     public string User { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;

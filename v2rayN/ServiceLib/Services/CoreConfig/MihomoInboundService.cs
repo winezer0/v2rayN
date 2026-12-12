@@ -34,7 +34,7 @@ public static class MihomoInboundService
         if (additional is { Enabled: true })
         {
             AddMixed("v2rayn-mixed", additional.Port, additional.AllowLANConn ? "0.0.0.0" : Global.Loopback,
-                additional.UdpEnabled, additional.AuthenticationEnabled, additional.User, additional.Password, true);
+                additional.UdpEnabled, true, additional.User, additional.Password, true);
         }
         if (inbound.ShadowsocksInbound is { Enabled: true } ss)
         {

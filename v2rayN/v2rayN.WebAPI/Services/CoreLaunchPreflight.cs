@@ -59,7 +59,7 @@ internal static class CoreLaunchPreflight
                         .Any(offset => inbound.LocalPort + offset == extra.Port)
                     || inbound.ShadowsocksInbound is { Enabled: true } ssConflict && ssConflict.Port == extra.Port)
                     return new(profile, built, OperationView.Fail("inbound_mixed_port_conflict", ApiMessageKeys.SettingsInboundPortConflict));
-                if (extra.AuthenticationEnabled && !MixedInboundConfiguration.ValidCredentials(extra.User, extra.Password))
+                if (!MixedInboundConfiguration.ValidCredentials(extra.User, extra.Password))
                     return new(profile, built, OperationView.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired));
             }
         }

@@ -144,12 +144,12 @@ public sealed record MixedInboundAuthenticationSettingsInput(
 
 public sealed record AdditionalMixedInboundSettingsView(
     bool Enabled, int Port, bool AllowLANConn, bool UdpEnabled,
-    bool AuthenticationEnabled, string User, bool PasswordConfigured,
+    string User, bool PasswordConfigured,
     bool AllowLocalAccess = false);
 
 public sealed record AdditionalMixedInboundSettingsInput(
     bool Enabled, int? Port, bool AllowLANConn, bool UdpEnabled,
-    bool AuthenticationEnabled, string? User, string? Password, bool ClearPassword = false,
+    string? User, string? Password, bool ClearPassword = false,
     bool? AllowLocalAccess = null);
 
 public sealed record MixedInboundMigrationChoiceView(string Id, AdditionalMixedInboundSettingsView Inbound);

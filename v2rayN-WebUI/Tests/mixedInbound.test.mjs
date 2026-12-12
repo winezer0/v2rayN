@@ -10,24 +10,25 @@ test('generated credentials fit both SOCKS5 and HTTP authentication and sharing'
     assert.match(user, /^user_[A-Za-z0-9_-]{12}$/)
     assert.match(password, /^[A-Za-z0-9_-]{32}$/)
     assert.equal(localMixedError({ localAuthentication: { enabled: true, user, password } }), null)
-    assert.equal(additionalMixedError({ localPort: 2080, additionalMixed: { enabled: true, port: 2081, authenticationEnabled: true, user, password } }), null)
+    assert.equal(additionalMixedError({ localPort: 2080, additionalMixed: { enabled: true, port: 2081, user, password } }), null)
   }
 })
 
 test('extra mixed settings have an explicit port, independent switches and write-only credentials', () => {
   const body = buildInboundSettingsBody({ localPort: 2080, allowLANConn: false, allowLocalAccess: true, secondLocalPortEnabled: true, newPort4LAN: true, user: 'old', pass: 'old-secret', mixedMigrationChoices: [],
-    additionalMixed: { enabled: true, port: '2081', allowLANConn: true, allowLocalAccess: false, udpEnabled: false, authenticationEnabled: true, user: 'admin', password: '', passwordConfigured: true } })
+    additionalMixed: { enabled: true, port: '2081', allowLANConn: true, allowLocalAccess: false, udpEnabled: false, authenticationEnabled: false, user: 'admin', password: '', passwordConfigured: true } })
   assert.equal(body.allowLANConn, false)
   assert.equal(body.allowLocalAccess, true)
-  assert.deepEqual(body.additionalMixed, { enabled: true, port: 2081, allowLANConn: true, allowLocalAccess: false, udpEnabled: false, authenticationEnabled: true, user: 'admin', password: null, clearPassword: false })
+  assert.deepEqual(body.additionalMixed, { enabled: true, port: 2081, allowLANConn: true, allowLocalAccess: false, udpEnabled: false, user: 'admin', password: null, clearPassword: false })
   for (const key of ['secondLocalPortEnabled', 'newPort4LAN', 'user', 'pass', 'mixedMigrationChoices']) assert.equal(key in body, false)
 })
 
 test('migration choices and port/authentication errors prevent saving', () => {
-  const form = { localPort: 2080, additionalMixed: { enabled: true, port: 2081, authenticationEnabled: true, user: 'admin', passwordConfigured: true } }
+  const form = { localPort: 2080, additionalMixed: { enabled: true, port: 2081, authenticationEnabled: false, user: 'admin', passwordConfigured: true } }
   assert.equal(additionalMixedError(form), null)
   assert.equal(additionalMixedError(form, { mixedMigrationChoices: [{}] }), 'settings.mixedMigrationRequired')
   assert.equal(additionalMixedError({ ...form, additionalMixed: { ...form.additionalMixed, clearPassword: true } }), 'settings.mixedCredentialsRequired')
+  assert.equal(additionalMixedError({ ...form, additionalMixed: { enabled: true, port: 2081, authenticationEnabled: false } }), 'settings.mixedCredentialsRequired')
   for (const port of [null, 0, 1.5, 65536]) assert.equal(additionalMixedError({ ...form, additionalMixed: { enabled: true, port } }), 'settings.mixedPortRequired')
   for (const port of [2080, 2083, 2084, 2085]) assert.equal(additionalMixedError({ ...form, additionalMixed: { enabled: true, port } }), 'settings.inboundPortConflict')
   assert.equal(additionalMixedError({ ...form, shadowsocks: { enabled: true, port: 2081 } }), 'settings.inboundPortConflict')

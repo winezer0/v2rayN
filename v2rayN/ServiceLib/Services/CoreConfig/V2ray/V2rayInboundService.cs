@@ -30,11 +30,8 @@ public partial class CoreConfigV2rayService
                     extra.port = additional.Port;
                     extra.listen = additional.AllowLANConn ? "0.0.0.0" : Global.Loopback;
                     extra.settings.udp = additional.UdpEnabled;
-                    if (additional.AuthenticationEnabled)
-                    {
-                        extra.settings.auth = "password";
-                        extra.settings.accounts = [new() { user = additional.User, pass = additional.Password }];
-                    }
+                    extra.settings.auth = "password";
+                    extra.settings.accounts = [new() { user = additional.User, pass = additional.Password }];
                     _coreConfig.inbounds.Add(extra);
                 }
 
