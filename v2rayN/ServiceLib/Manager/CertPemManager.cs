@@ -10,7 +10,7 @@ public class CertPemManager
 {
     private static readonly string _tag = "CertPemManager";
     private static readonly Lazy<CertPemManager> _instance = new(() => new());
-    private Config _config;
+    private Config? _config;
 
     public async Task Init(Config config)
     {
@@ -163,7 +163,7 @@ public class CertPemManager
 
         var rootCert = certChain.ChainElements[^1].Certificate;
 
-        var trustedCerts = BuildTrustedCertificateCollection();
+        var trustedCerts = BuildTrustedCertificateCollection(_config?.GuiItem?.RootCertProvider);
 
         if (!trustedCerts.Contains(rootCert))
         {
@@ -326,27 +326,23 @@ public class CertPemManager
         return collection;
     });
 
-    private X509Certificate2Collection BuildTrustedCertificateCollection()
+    private X509Certificate2Collection BuildTrustedCertificateCollection(string? rootCertProvider)
     {
-        if (_config.GuiItem.RootCertProvider == Global.ChromeRootProvider)
+        if (rootCertProvider == Global.ChromeRootProvider)
         {
             return _chromeRootCerts.Value;
         }
         return _mozillaRootCerts.Value;
     }
 
-    private bool IsSystemRootCertProvider()
-    {
-        return _config.GuiItem.RootCertProvider != Global.ChromeRootProvider && _config.GuiItem.RootCertProvider != Global.MozillaRootProvider;
-    }
-
     public X509ChainPolicy? BuildCertificateChainPolicy()
     {
-        if (IsSystemRootCertProvider())
+        var rootCertProvider = _config?.GuiItem?.RootCertProvider;
+        if (rootCertProvider != Global.ChromeRootProvider && rootCertProvider != Global.MozillaRootProvider)
         {
             return null;
         }
-        var trustedCerts = BuildTrustedCertificateCollection();
+        var trustedCerts = BuildTrustedCertificateCollection(rootCertProvider);
         var chainPolicy = new X509ChainPolicy
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
