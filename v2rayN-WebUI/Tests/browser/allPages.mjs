@@ -48,7 +48,7 @@ try {
           }
         }
         if (id === 'templates') await page.locator('.template-editor').waitFor()
-        if (id === 'maintenance') await page.waitForFunction(() => document.querySelectorAll('.maintenance-page .update-section').length >= 3)
+        if (id === 'maintenance') await page.waitForFunction(() => document.querySelectorAll('.maintenance-page .update-component-row').length >= 3)
         if (id === 'logs') await page.locator('.log-table tbody tr').nth(7).waitFor()
       }
       async function screenshot(name) {
@@ -65,6 +65,12 @@ try {
         assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width, width), `${locale} ${width} ${id}: page overflow`)
         if (width <= 760) {
           for (const columns of await page.locator('.workspace .form-grid').evaluateAll(items => items.map(el => getComputedStyle(el).gridTemplateColumns))) assert.equal(columns.split(' ').length, 1, 'form fields remain single-column')
+          if (['dns', 'templates', 'maintenance'].includes(id)) {
+            const header = page.locator(`.${id}-page > .page-header`)
+            const title = await header.locator('.page-title').boundingBox()
+            const refresh = await header.locator(':scope > .button').boundingBox()
+            assert.ok(Math.abs((title.y + title.height / 2) - (refresh.y + refresh.height / 2)) < 1, `${locale} ${width} ${id}: title and refresh share one horizontal line`)
+          }
           if (id === 'subscriptions') {
             for (const key of ['local', 'network']) assert.ok((await page.locator(`[data-subscription-id="${key}"]`).boundingBox()).height < 180, 'subscription summary is compact')
             const card = page.locator('[data-subscription-id="network"]')
@@ -108,8 +114,54 @@ try {
             assert.equal(await page.locator('.desktop-log-actions').isVisible(), false)
             assert.ok(await page.locator('.mobile-log-menu').isVisible())
             assert.ok(await page.locator('.log-table').evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'log feed does not need horizontal scrolling')
+            await page.evaluate(() => scrollTo(0, 0))
+            const feed = await page.locator('.log-table-wrap').boundingBox()
+            const pagination = await page.locator('.logs-pagination').boundingBox()
+            const navigation = await page.locator('.main-nav').boundingBox()
+            assert.ok(feed.height > 0 && feed.y + feed.height <= pagination.y + 1, `${locale} ${width}: log feed ends before pagination`)
+            assert.ok(pagination.y + pagination.height <= navigation.y + 1, `${locale} ${width}: pagination stays above bottom navigation`)
           }
-          if (id === 'maintenance') assert.equal(await page.locator('.desktop-update-actions').isVisible(), false)
+          if (id === 'maintenance') {
+            assert.equal(await page.locator('.desktop-update-actions').isVisible(), false)
+            assert.equal(await page.locator('.update-build-details details, .update-build-details summary').count(), 0, 'build information is always expanded without a disclosure control')
+            assert.ok(await page.locator('.update-build-details small').isVisible(), 'build metadata stays visible')
+            const label = page.locator('.update-components-table tbody tr').first().locator('.update-selection-cell .check-inline').first()
+            const alignment = await label.evaluate(el => {
+              const checkbox = el.querySelector('input[type="checkbox"]').getBoundingClientRect()
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              const text = range.getBoundingClientRect()
+              return Math.abs((checkbox.y + checkbox.height / 2) - (text.y + text.height / 2))
+            })
+            assert.ok(alignment < 2, `${locale} ${width}: update checkbox and label text are vertically aligned`)
+          }
+        } else {
+          if (['dns', 'templates', 'maintenance'].includes(id)) {
+            const header = page.locator(`.${id}-page > .page-header`)
+            const title = await header.locator('.page-title').boundingBox()
+            const refresh = await header.locator(':scope > .button').boundingBox()
+            assert.ok(Math.abs((title.y + title.height / 2) - (refresh.y + refresh.height / 2)) < 1, `${locale} ${width} ${id}: desktop title and refresh alignment`)
+          }
+          if (id === 'logs') {
+            assert.ok(await page.locator('.desktop-log-actions').isVisible())
+            assert.equal(await page.locator('.mobile-log-menu').isVisible(), false)
+            const feed = await page.locator('.log-table-wrap').boundingBox()
+            const pagination = await page.locator('.logs-pagination').boundingBox()
+            assert.ok(feed.height > 0 && feed.y + feed.height <= pagination.y + 1, `${locale} ${width}: desktop log feed ends before pagination`)
+          }
+          if (id === 'maintenance') {
+            assert.equal(await page.locator('.update-build-details details, .update-build-details summary').count(), 0)
+            assert.ok(await page.locator('.update-build-details small').isVisible())
+            const label = page.locator('.update-components-table tbody tr').first().locator('.update-selection-cell .check-inline').first()
+            const alignment = await label.evaluate(el => {
+              const checkbox = el.querySelector('input[type="checkbox"]').getBoundingClientRect()
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              const text = range.getBoundingClientRect()
+              return Math.abs((checkbox.y + checkbox.height / 2) - (text.y + text.height / 2))
+            })
+            assert.ok(alignment < 2, `${locale} ${width}: desktop update checkbox and label alignment`)
+          }
         }
         await screenshot(id)
         metrics.push({ locale, width, page: id, height: await page.locator('.workspace .page').evaluate(el => el.getBoundingClientRect().height) })

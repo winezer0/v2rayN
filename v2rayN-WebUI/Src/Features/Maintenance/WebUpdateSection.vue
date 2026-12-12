@@ -18,15 +18,15 @@ const webTargetType = computed(() => state.updateSettings.webTarget?.name === 'v
       <div v-if="state.updateSettings.webTarget" class="update-version-details">
         <small>{{ t('maintenance.webCurrentVersion', { version: state.updateSettings.webTarget.version }) }}</small>
         <small v-if="state.updateSettings.webTarget.latestVersion">{{ t('maintenance.webLatestVersion', { version: state.updateSettings.webTarget.latestVersion }) }}</small>
-        <details class="update-build-details">
-          <summary>{{ t('maintenance.buildDetails') }}</summary>
+        <div class="update-build-details">
+          <span class="update-build-label">{{ t('maintenance.buildDetails') }}</span>
           <small>{{ t('maintenance.webBuildIdentity', {
             commit: state.updateSettings.webTarget.commit,
             buildDate: state.updateSettings.webTarget.buildDate,
             rid: state.updateSettings.webTarget.rid,
             deployment: state.updateSettings.webTarget.deployment,
           }) }}</small>
-        </details>
+        </div>
         <small v-if="state.updateSettings.webTarget.installReasonKey" class="field-hint">{{ t(state.updateSettings.webTarget.installReasonKey) }}</small>
       </div>
     </th>
