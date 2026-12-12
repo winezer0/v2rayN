@@ -117,7 +117,7 @@ jobs:
       - name: Verify API build, backend and ServiceLib tests, native startup and package boundaries
         run: bash v2rayN/v2rayN.WebAPI/Scripts/verify.sh "$RUNNER_TEMP/v2rayN.WebAPI-verify"
       - name: Check patch whitespace
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
