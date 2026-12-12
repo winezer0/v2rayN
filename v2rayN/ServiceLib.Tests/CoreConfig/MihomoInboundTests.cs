@@ -33,6 +33,37 @@ public class MihomoInboundTests
     }
 
     [Test]
+    public async Task LocalAccessRulesAreListenerScopedAndPrecedeSubscriptionRules()
+    {
+        var content = YamlUtils.FromYaml("rules:\n  - MATCH,chosen\n")!;
+        var inbound = CreateInbound();
+        inbound.AllowLANConn = true;
+        inbound.AllowLocalAccess = false;
+        inbound.AdditionalMixedInbound = new AdditionalMixedInboundItem
+        {
+            Enabled = true,
+            Port = 33909,
+            AllowLANConn = false,
+            AllowLocalAccess = true,
+            RoutingTag = "socks3",
+        };
+        inbound.ShadowsocksInbound.AllowLocalAccess = false;
+
+        MihomoInboundService.Apply(content, inbound);
+        LocalAccessProtectionService.ApplyMihomo(content, inbound);
+
+        var rules = ((YamlSequenceNode)content["rules"]).Children.Select(rule => rule.ToString()).ToArray();
+        var protectionRules = rules.Where(rule => rule.StartsWith("AND,", StringComparison.Ordinal)).ToArray();
+        await protectionRules.Should().NotBeEmpty();
+        await protectionRules.All(rule => rule.Contains("IN-NAME,v2rayn-local", StringComparison.Ordinal)
+            || rule.Contains("IN-NAME,v2rayn-shadowsocks", StringComparison.Ordinal)).Should().BeTrue();
+        await protectionRules.Any(rule => rule.Contains("127.0.0.0/8", StringComparison.Ordinal)).Should().BeTrue();
+        await protectionRules.Any(rule => rule.Contains("::1/128", StringComparison.Ordinal)).Should().BeTrue();
+        await protectionRules.All(rule => !rule.Contains("no-resolve", StringComparison.Ordinal)).Should().BeTrue();
+        await rules[^1].Should().BeEqualTo("MATCH,chosen");
+    }
+
+    [Test]
     public async Task ReapplyPreservesSubscriptionAndRemovesDisabledManagedListeners()
     {
         var content = YamlUtils.FromYaml("listeners:\n  - name: user-listener\n    type: socks\n    port: 19001\nrules:\n  - MATCH,chosen\nproxy-groups:\n  - name: chosen\n    type: select\n    proxies: [DIRECT]\n")!;

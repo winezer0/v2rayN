@@ -629,6 +629,7 @@
     "udp": "開啟 UDP",
     "sniffing": "開啟流量探測",
     "allowLan": "允許來自區域網路的連線",
+    "allowLocalAccess": "允許存取本機",
     "shadowsocksInbound": "額外 Shadowsocks 入站",
     "shadowsocksCoreUnsupported": "目前核心或完整設定類型不支援此 SS 入站設定，請切換至支援的設定或關閉 SS 入站。",
     "mihomoRouting": "路由：Mihomo 設定規則 / 代理群組",

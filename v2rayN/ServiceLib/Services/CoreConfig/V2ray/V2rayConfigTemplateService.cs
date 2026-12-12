@@ -9,7 +9,10 @@ public partial class CoreConfigV2rayService
 
         var coreConfigContent = ApplyCustomOutboundReplace();
 
-        return ApplyFullConfigTemplate(coreConfigContent);
+        var finalConfig = ApplyFullConfigTemplate(coreConfigContent);
+        var blockOutbound = _coreConfig.outbounds?.FirstOrDefault(outbound =>
+            outbound.tag == Global.BlockTag && outbound.protocol == "blackhole");
+        return LocalAccessProtectionService.ApplyXray(finalConfig, _config.Inbound.First(), blockOutbound);
     }
 
     private string ApplyCustomOutboundReplace()

@@ -81,7 +81,7 @@ export function buildInboundSettingsBody(inbound: Record<string, unknown>): Reco
     },
     additionalMixed: {
       enabled: Boolean(extra.enabled), port: nullableNumber(extra.port),
-      allowLANConn: Boolean(extra.allowLANConn), udpEnabled: Boolean(extra.udpEnabled),
+      allowLANConn: Boolean(extra.allowLANConn), allowLocalAccess: Boolean(extra.allowLocalAccess), udpEnabled: Boolean(extra.udpEnabled),
       authenticationEnabled: Boolean(extra.authenticationEnabled), user: extra.user || '',
       password: typeof extra.password === 'string' && extra.password !== '' ? extra.password : null,
       clearPassword: Boolean(extra.clearPassword),
@@ -92,6 +92,7 @@ export function buildInboundSettingsBody(inbound: Record<string, unknown>): Reco
       enabled: Boolean(shadowsocks.enabled),
       port: nullableNumber(shadowsocks.port),
       allowLANConn: Boolean(shadowsocks.allowLANConn),
+      allowLocalAccess: Boolean(shadowsocks.allowLocalAccess),
       udpEnabled: Boolean(shadowsocks.udpEnabled),
       method: shadowsocks.method || '',
       password,

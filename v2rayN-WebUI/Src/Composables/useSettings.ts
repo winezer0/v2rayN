@@ -38,13 +38,15 @@ export function useSettings(options: ApiServices & {
     const shadowsocks = inb.shadowsocks || {}
     inboundForm.value = {
       ...inb,
+      allowLocalAccess: Boolean(inb.allowLocalAccess),
       destOverride: inb.destOverride || [],
       mixedMigrationChoice: '',
       localAuthentication: { enabled: false, user: '', ...inb.localAuthentication, password: '', clearPassword: false },
-      additionalMixed: { authenticationEnabled: true, ...inb.additionalMixed, port: initialAdditionalMixedPort(inb.additionalMixed?.port, inb.localPort), password: '', clearPassword: false },
+      additionalMixed: { authenticationEnabled: true, ...inb.additionalMixed, allowLocalAccess: Boolean(inb.additionalMixed?.allowLocalAccess), port: initialAdditionalMixedPort(inb.additionalMixed?.port, inb.localPort), password: '', clearPassword: false },
       shadowsocks: {
         ...shadowsocks,
         allowLANConn: Boolean(shadowsocks.allowLANConn),
+        allowLocalAccess: Boolean(shadowsocks.allowLocalAccess),
         port: shadowsocks.port > 0 ? shadowsocks.port : null,
         password: '',
         clearPassword: false,

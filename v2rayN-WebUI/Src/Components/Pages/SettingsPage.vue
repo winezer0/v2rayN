@@ -80,6 +80,7 @@ const tabs = [
         <div class="inbound-options">
           <span aria-live="polite">{{ t('settings.mixedListenAddress', { address: state.inboundForm.allowLANConn ? '0.0.0.0' : '127.0.0.1' }) }}</span>
           <label class="check-inline"><UiCheckbox v-model="state.inboundForm.allowLANConn" />{{ t('settings.allowLan') }}</label>
+          <label class="check-inline"><UiCheckbox v-model="state.inboundForm.allowLocalAccess" />{{ t('settings.allowLocalAccess') }}</label>
           <label class="check-inline"><UiCheckbox v-model="state.inboundForm.udpEnabled" />{{ t('settings.udp') }}</label>
           <label class="check-inline"><UiCheckbox v-model="state.inboundForm.localAuthentication.enabled" />{{ t('settings.mixedAuthentication') }}</label>
         </div>
@@ -110,6 +111,7 @@ const tabs = [
           </div>
           <div class="inbound-options">
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.allowLANConn" />{{ t('settings.allowLan') }}</label>
+            <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.allowLocalAccess" />{{ t('settings.allowLocalAccess') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.udpEnabled" />{{ t('settings.udp') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.additionalMixed.authenticationEnabled" />{{ t('settings.mixedAuthentication') }}</label>
           </div>
@@ -146,6 +148,7 @@ const tabs = [
           </div>
           <div class="shadowsocks-options">
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.allowLANConn" />{{ t('settings.shadowsocksAllowLan') }}</label>
+            <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.allowLocalAccess" />{{ t('settings.allowLocalAccess') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.udpEnabled" />{{ t('settings.shadowsocksUdp') }}</label>
           </div>
           </fieldset>

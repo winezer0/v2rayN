@@ -79,6 +79,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
         }
         catch (Exception ex)
         {
+            ret.Success = false;
             Logging.SaveLog(_tag, ex);
             ret.Msg = ResUI.FailedGenDefaultConfiguration;
             return ret;
@@ -220,6 +221,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
         }
         catch (Exception ex)
         {
+            ret.Success = false;
             Logging.SaveLog(_tag, ex);
             ret.Msg = ResUI.FailedGenDefaultConfiguration;
             return ret;
@@ -297,6 +299,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
         }
         catch (Exception ex)
         {
+            ret.Success = false;
             Logging.SaveLog(_tag, ex);
             ret.Msg = ResUI.FailedGenDefaultConfiguration;
             return ret;

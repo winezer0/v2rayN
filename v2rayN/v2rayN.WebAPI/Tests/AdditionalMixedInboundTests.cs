@@ -49,6 +49,39 @@ public class AdditionalMixedInboundTests
     }
 
     [Test]
+    public async Task LocalAccessSwitchesAreIndependentAndOmittedValuesArePreserved()
+    {
+        var inbound = new InItem
+        {
+            LocalPort = 2080,
+            AllowLocalAccess = true,
+            AdditionalMixedInbound = new() { Enabled = true, Port = 2081, AllowLANConn = true, AllowLocalAccess = false },
+            ShadowsocksInbound = new() { Enabled = true, Port = 20808, AllowLANConn = false, AllowLocalAccess = true, Password = "ss-secret" },
+        };
+        var oldClientInput = Input(Extra(port: 2081, auth: false)) with
+        {
+            Shadowsocks = new ShadowsocksInboundSettingsInput(true, 20808, true, "aes-256-gcm", null),
+        };
+
+        V2rayRuntime.ApplyInboundSettings(inbound, oldClientInput);
+        await inbound.AllowLocalAccess.Should().BeTrue();
+        await inbound.AdditionalMixedInbound!.AllowLocalAccess.Should().BeFalse();
+        await inbound.ShadowsocksInbound.AllowLocalAccess.Should().BeTrue();
+
+        var update = oldClientInput with
+        {
+            AllowLocalAccess = false,
+            AdditionalMixed = Extra(port: 2081) with { AllowLocalAccess = true },
+            Shadowsocks = oldClientInput.Shadowsocks! with { AllowLocalAccess = false },
+        };
+        V2rayRuntime.ApplyInboundSettings(inbound, update);
+        await inbound.AllowLANConn.Should().BeFalse();
+        await inbound.AllowLocalAccess.Should().BeFalse();
+        await inbound.AdditionalMixedInbound.AllowLocalAccess.Should().BeTrue();
+        await inbound.ShadowsocksInbound.AllowLocalAccess.Should().BeFalse();
+    }
+
+    [Test]
     [Arguments(2080)]
     [Arguments(2083)]
     [Arguments(2084)]

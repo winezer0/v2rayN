@@ -107,7 +107,8 @@ public sealed record ShadowsocksInboundSettingsView(
     bool UdpEnabled,
     string Method,
     bool PasswordConfigured,
-    IReadOnlyList<string>? PasswordCompatibleMethods = null);
+    IReadOnlyList<string>? PasswordCompatibleMethods = null,
+    bool AllowLocalAccess = false);
 
 public sealed record ShadowsocksInboundSettingsInput(
     bool Enabled,
@@ -116,7 +117,8 @@ public sealed record ShadowsocksInboundSettingsInput(
     string? Method,
     string? Password,
     bool ClearPassword = false,
-    bool AllowLANConn = false);
+    bool AllowLANConn = false,
+    bool? AllowLocalAccess = null);
 
 public sealed record InboundSettingsView(
     int LocalPort,
@@ -132,7 +134,8 @@ public sealed record InboundSettingsView(
     ShadowsocksInboundSettingsView Shadowsocks,
     AdditionalMixedInboundSettingsView? AdditionalMixed = null,
     IReadOnlyList<MixedInboundMigrationChoiceView>? MixedMigrationChoices = null,
-    MixedInboundAuthenticationSettingsView? LocalAuthentication = null);
+    MixedInboundAuthenticationSettingsView? LocalAuthentication = null,
+    bool AllowLocalAccess = false);
 
 public sealed record MixedInboundAuthenticationSettingsView(bool Enabled, string User, bool PasswordConfigured);
 
@@ -141,11 +144,13 @@ public sealed record MixedInboundAuthenticationSettingsInput(
 
 public sealed record AdditionalMixedInboundSettingsView(
     bool Enabled, int Port, bool AllowLANConn, bool UdpEnabled,
-    bool AuthenticationEnabled, string User, bool PasswordConfigured);
+    bool AuthenticationEnabled, string User, bool PasswordConfigured,
+    bool AllowLocalAccess = false);
 
 public sealed record AdditionalMixedInboundSettingsInput(
     bool Enabled, int? Port, bool AllowLANConn, bool UdpEnabled,
-    bool AuthenticationEnabled, string? User, string? Password, bool ClearPassword = false);
+    bool AuthenticationEnabled, string? User, string? Password, bool ClearPassword = false,
+    bool? AllowLocalAccess = null);
 
 public sealed record MixedInboundMigrationChoiceView(string Id, AdditionalMixedInboundSettingsView Inbound);
 
@@ -243,7 +248,8 @@ public sealed record InboundSettingsInput(
     ShadowsocksInboundSettingsInput? Shadowsocks = null,
     AdditionalMixedInboundSettingsInput? AdditionalMixed = null,
     string? MixedMigrationChoice = null,
-    MixedInboundAuthenticationSettingsInput? LocalAuthentication = null);
+    MixedInboundAuthenticationSettingsInput? LocalAuthentication = null,
+    bool? AllowLocalAccess = null);
 
 public sealed record CoreSettingsInput(
     bool LogEnabled,

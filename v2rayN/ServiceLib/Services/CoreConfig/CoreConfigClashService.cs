@@ -151,9 +151,15 @@ public class CoreConfigClashService(Config config, bool isTunEnabled)
             if (node.PreSocksPort is > 0 and <= 65535)
             {
                 // The front Core owns user-facing listeners in a pre-SOCKS chain.
-                managedInbound = new InItem { LocalPort = node.PreSocksPort.Value, UdpEnabled = managedInbound.UdpEnabled };
+                managedInbound = new InItem
+                {
+                    LocalPort = node.PreSocksPort.Value,
+                    UdpEnabled = managedInbound.UdpEnabled,
+                    AllowLocalAccess = managedInbound.AllowLocalAccess,
+                };
             }
             MihomoInboundService.Apply(fileContent, managedInbound);
+            LocalAccessProtectionService.ApplyMihomo(fileContent, managedInbound);
             var txtFileNew = YamlUtils.ToYaml(fileContent).Replace(tagYamlStr2, tagYamlStr3);
             //foreach (var (realityOptions, shortId) in originalRealityShortIds)
             //{
