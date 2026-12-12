@@ -50,7 +50,14 @@ try {
         if (width <= 760) {
           await page.waitForFunction(running => document.querySelector('.mobile-core-summary strong')?.textContent === (running ? '运行中' : '已停止'), running)
           assert.equal(await page.locator('.runtime-strip, .connection-strip').count(), 0, 'Core cards are not mounted on the main mobile page')
-          assert.ok((await page.locator('.mobile-core-summary').boundingBox()).height <= 100, 'mobile identity/listener/version summary stays compact')
+          const summary = page.locator('.mobile-core-identity')
+          assert.equal(await summary.getAttribute('aria-expanded'), 'false', 'runtime details start collapsed on mobile')
+          assert.ok((await page.locator('.mobile-core-summary').boundingBox()).height <= 60, 'collapsed Core summary keeps the page header compact')
+          assert.equal(await page.locator('.mobile-core-listeners').isVisible(), false, 'listeners are hidden until requested')
+          assert.equal(await page.locator('.mobile-core-version').isVisible(), false, 'runtime version is hidden until requested')
+          await summary.click()
+          assert.equal(await summary.getAttribute('aria-expanded'), 'true', 'summary exposes its expanded state')
+          assert.ok(await page.locator('.mobile-core-listeners').isVisible())
           assert.equal(await page.locator('.mobile-core-listeners .listener-item > span').textContent(), '监听 本地 http/socks/udp 0.0.0.0:1145')
           assert.match(await page.locator('.mobile-core-version').textContent(), /V7\.25\.5.*X64/)
           const positions = await page.evaluate(() => {
@@ -58,6 +65,8 @@ try {
             return { node: box('.mobile-core-identity').bottom, listener: box('.mobile-core-listeners').top, version: box('.mobile-core-version').top }
           })
           assert.ok(positions.listener >= positions.node && positions.version > positions.listener, 'listener and version follow current-node identity')
+          await summary.click()
+          assert.equal(await summary.getAttribute('aria-expanded'), 'false', 'runtime details can be collapsed again')
         } else {
           await page.waitForFunction(() => document.querySelector('#runtime-route')?.value === 'route-1')
           assert.ok(await page.locator('.connection-strip .listener-list').isVisible())
@@ -233,6 +242,7 @@ try {
           await page.setViewportSize({ width, height: 844 })
           await page.locator('.mobile-core-summary').waitFor()
           assert.equal(await panel.count(), 0, 'returning to mobile does not reopen the panel')
+          assert.equal(await page.locator('.mobile-core-identity').getAttribute('aria-expanded'), 'false', 'returning to mobile restores the compact summary')
           assert.equal(await page.locator('.runtime-strip, .connection-strip').count(), 0)
           if (scenario === 'empty' && !running) {
             fixtures['/api/status'].runtimeState = 'faulted'

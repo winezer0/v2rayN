@@ -75,7 +75,7 @@ Production build, **96 unit/contract tests**, the 26 payload checks and the 36 s
 
 ## Mobile Core controls become secondary
 
-Mobile pages now retain only a single lightweight runtime/current-node summary (approximately 36px high). The App Bar's More entry opens **Core & status**, a compact modal panel containing Core actions, current node, routing selection, listeners and traffic. Node/subscription/routing content is no longer preceded by two status cards.
+Mobile pages now retain a single-line runtime/current-node summary by default; tapping it reveals listener addresses and runtime version on demand. The App Bar's More entry opens **Core & status**, a compact modal panel containing Core actions, current node, routing selection, listeners and traffic. Node/subscription/routing content is no longer preceded by the full listener list.
 
 `CoreStatus.vue` renders the existing `RuntimeStrip` and `ConnectionStrip` exactly once: inside the mobile panel when requested, or in the original desktop position. All state and actions still belong to App's existing composables. Closing/reopening the panel does not restart Core or fetch a second copy of its state. The summary updates from the same runtime state and keeps faults visible without opening controls.
 

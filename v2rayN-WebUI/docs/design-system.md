@@ -23,6 +23,10 @@ No Backend, API or Composable changes are needed to use this system.
 | States | `--focus`, `--focus-width/offset`, `--surface-hover/active`, `--selected`, `--disabled-opacity` |
 
 Light and dark themes override palette and elevation tokens, not component geometry.
+
+On screens at or below 760px, the shared type scale increases to 12/13/14/15/19px
+for caption/label/body/section/title text. Page titles get a dedicated row above
+their actions, keeping long headings readable without squeezing the controls.
 Semantic aliases (e.g. Toast success/danger colors) resolve to the same feedback palette.
 
 ## Shared primitives

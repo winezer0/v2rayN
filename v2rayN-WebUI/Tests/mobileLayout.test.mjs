@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = (path) => readFile(new URL(`../Src/${path}`, import.meta.url), 'utf8')
 
 test('mobile global controls reuse one set of controls behind an accessible dismissible entry', async () => {
-  const header = await source('Components/AppHeader.vue')
+  const [header, css] = await Promise.all([source('Components/AppHeader.vue'), source('style.css')])
   assert.equal((header.match(/class="locale-select"/g) || []).length, 1)
   assert.equal((header.match(/class="theme-select"/g) || []).length, 1)
   assert.match(header, /:aria-expanded="controlsOpen" aria-controls="global-controls"/)
@@ -13,6 +13,9 @@ test('mobile global controls reuse one set of controls behind an accessible dism
   assert.match(header, /document\.removeEventListener\('pointerdown', closeControls\)/)
   assert.match(header, /event\.key === 'Escape'/)
   assert.match(header, /desktop\.removeEventListener\('change', syncControls\)/)
+  assert.match(css, /\.header-controls\.open > \.header-right \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)[^}]*width: min\(240px, calc\(100vw - 24px\)\)[^}]*padding: var\(--space-3\)/)
+  assert.match(css, /\.header-control-field \{ grid-column: 1 \/ -1; display: grid/)
+  assert.match(css, /\.header-right \.mobile-core-entry \{ grid-column: 1 \/ -1; width: 100%/)
 })
 
 test('mobile navigation exposes common destinations and keeps every other destination in More', async () => {
@@ -83,7 +86,10 @@ test('mobile Core controls are progressively disclosed from the App Bar without 
   assert.match(app, /<CoreStatus[^>]*:open="showCorePanel" @close="showCorePanel = false"/)
   assert.match(app, /showCorePanel\.value = false/)
   assert.match(header, /class="button mobile-core-entry" @click="openCorePanel"/)
-  assert.match(status, /v-if="mobile" class="mobile-core-summary" role="status"/)
+  assert.match(status, /const summaryExpanded = ref\(false\)/)
+  assert.match(status, /v-if="mobile" class="mobile-core-summary" :class="\{ expanded: summaryExpanded \}"/)
+  assert.match(status, /class="mobile-core-identity" :aria-expanded="summaryExpanded" aria-controls="mobile-core-details"/)
+  assert.match(status, /id="mobile-core-details" class="mobile-core-details" v-show="summaryExpanded"/)
   assert.match(status, /v-if="!mobile \|\| open" :is="mobile \? CorePanel : 'div'"/)
   assert.equal((status.match(/<RuntimeStrip /g) || []).length, 1)
   assert.equal((status.match(/<ConnectionStrip /g) || []).length, 1)

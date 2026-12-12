@@ -62,7 +62,7 @@ test('shared form grids align checkbox and button rows with the neighboring cont
   assert.match(css, /@media\s*\(max-width:\s*760px\)[\s\S]*?\.form-grid \.check-inline\s*\{\s*min-height:\s*var\(--control-height-touch\)/)
 })
 
-test('shared inbound options use a compact wrapping row and routing selects keep the standard control height', async () => {
+test('shared inbound options keep desktop wrapping and use one checkbox per mobile row', async () => {
   const [page, css] = await Promise.all([
     readFile(path.join(sourceRoot, 'Components/Pages/SettingsPage.vue'), 'utf8'),
     readFile(stylePath, 'utf8'),
@@ -70,6 +70,9 @@ test('shared inbound options use a compact wrapping row and routing selects keep
   assert.match(page, /class="inbound-options"[\s\S]*?class="inbound-option-help"[\s\S]*?state\.inboundForm\.sniffingEnabled/)
   assert.match(page, /class="check-inline-group"[\s\S]*?destOverrideProtocols/)
   assert.match(css, /\.settings-page \.inbound-options,\s*\.settings-page \.shadowsocks-options \{ display: flex; flex-wrap: wrap/)
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.settings-page \.inbound-options, \.settings-page \.shadowsocks-options \{ display: grid; grid-template-columns: minmax\(0, 1fr\); align-items: stretch/)
+  assert.match(css, /\.settings-page \.inbound-options \.check-inline-group \{ display: grid; grid-template-columns: minmax\(0, 1fr\); align-items: stretch/)
+  assert.match(css, /\.settings-page \.inbound-options > \.check-inline,[\s\S]*?\.settings-page \.inbound-options \.check-inline-group > \.check-inline \{ width: 100%/)
   assert.match(css, /\.routing-strategy-bar input, \.routing-strategy-bar select[^\{]*\{[^}]*min-height:\s*var\(--control-height\)/)
   assert.match(css, /\.routing-strategy-bar > \.button\s*\{\s*min-height:\s*var\(--control-height\)/)
 })
