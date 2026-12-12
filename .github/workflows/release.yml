@@ -27,6 +27,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       prerelease: ${{ steps.resolve.outputs.prerelease }}
       target_sha: ${{ steps.resolve.outputs.target_sha }}
+      tag_exists: ${{ steps.resolve.outputs.tag_exists }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -70,8 +71,10 @@ jobs:
 
           git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master
           target_sha="$EVENT_SHA"
+          tag_exists=false
 
           if git ls-remote --exit-code --refs origin "refs/tags/$version" >/dev/null 2>&1; then
+            tag_exists=true
             git fetch --force --quiet origin "refs/tags/$version:refs/tags/$version"
             tag_commit="$(git rev-parse --verify "${version}^{commit}")"
             if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -99,6 +102,7 @@ jobs:
             echo "version=$version"
             echo "prerelease=$prerelease"
             echo "target_sha=$target_sha"
+            echo "tag_exists=$tag_exists"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -116,10 +120,11 @@ jobs:
     needs: [identity, build]
     runs-on: ubuntu-24.04
     env:
-      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      GH_TOKEN: ${{ github.token }}
       GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_PRERELEASE: ${{ needs.identity.outputs.prerelease }}
+      RELEASE_TAG_EXISTS: ${{ needs.identity.outputs.tag_exists }}
       RELEASE_COMMIT: ${{ needs.identity.outputs.target_sha }}
     steps:
       - uses: actions/checkout@v7
@@ -146,19 +151,6 @@ jobs:
             echo "No WebAPI package archives were downloaded." >&2
             exit 1
           }
-      - name: Require a release token for workflow-changing commits
-        shell: bash
-        env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet "${RELEASE_COMMIT}^" "$RELEASE_COMMIT" -- .github/workflows; then
-            exit 0
-          fi
-          if [[ -z "$RELEASE_TOKEN" ]]; then
-            echo "This release commit changes GitHub Actions workflows. Configure the RELEASE_TOKEN repository secret with repo and workflow scopes." >&2
-            exit 1
-          fi
       - name: Import optional GPG signing key
         if: ${{ env.GPG_PRIVATE_KEY != '' }}
         shell: bash
@@ -210,7 +202,10 @@ jobs:
               fi
             fi
           else
-            args=("$RELEASE_VERSION" "${assets[@]}" --repo "$REPOSITORY" --target "$RELEASE_COMMIT" --title "$RELEASE_VERSION" --generate-notes)
+            args=("$RELEASE_VERSION" "${assets[@]}" --repo "$REPOSITORY" --title "$RELEASE_VERSION" --generate-notes)
+            if [[ "$RELEASE_TAG_EXISTS" != "true" ]]; then
+              args+=(--target "$RELEASE_COMMIT")
+            fi
             if [[ "$RELEASE_PRERELEASE" == "true" ]]; then
               args+=(--prerelease --latest=false)
             fi
