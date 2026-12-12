@@ -85,7 +85,7 @@ public class DownloadServiceHeadersTests
             Handler = handler,
             DisposeHandler = true,
         };
-        var ordinaryDownload = new DownloadService();
+        using var ordinaryDownload = new DownloadService();
 
         await (await subscription.TryDownloadString(server.Url)).Should().BeEqualTo(SubscriptionHttpServer.Body);
         await (await ordinaryDownload.TryDownloadString(server.Url)).Should().BeEqualTo(SubscriptionHttpServer.Body);
@@ -93,8 +93,54 @@ public class DownloadServiceHeadersTests
         var requests = server.Requests.ToArray();
         await requests.Length.Should().BeEqualTo(2);
         await requests[0]["X-hwid"].Should().BeEqualTo("first-device");
+        await requests[0]["User-Agent"].Should().BeEqualTo("TestClient/1.0");
         await requests[1].ContainsKey("X-hwid").Should().BeFalse();
         await requests[1].ContainsKey("Accept").Should().BeFalse();
+        await requests[1]["User-Agent"].Should().BeEqualTo(ordinaryDownload.UserAgent);
+    }
+
+    [Test]
+    public async Task DisposeAfterDownloadReleasesWrappedHandlerOnce()
+    {
+        var innerHandler = new TrackingHandler();
+        var handler = HttpRequestHeadersHelper.CreateHandler(
+            innerHandler,
+            new Dictionary<string, string> { ["X-test"] = "value" });
+        using var service = new DownloadService { Handler = handler, DisposeHandler = true };
+
+        await (await service.TryDownloadString("https://unit.test/subscription"))
+            .Should().BeEqualTo(TrackingHandler.Body);
+
+        service.Dispose();
+        service.Dispose();
+
+        await innerHandler.DisposeCount.Should().BeEqualTo(1);
+    }
+
+    private sealed class TrackingHandler : HttpMessageHandler
+    {
+        public const string Body = "handler-disposal-test-content";
+        public int DisposeCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(Body),
+            });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                DisposeCount++;
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class SubscriptionHttpServer : IAsyncDisposable

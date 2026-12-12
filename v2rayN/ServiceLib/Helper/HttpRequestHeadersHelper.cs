@@ -80,6 +80,8 @@ public static class HttpRequestHeadersHelper
         IReadOnlyDictionary<string, string> headers)
         : DelegatingHandler(innerHandler)
     {
+        private bool _disposed;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
@@ -106,6 +108,18 @@ public static class HttpRequestHeadersHelper
             }
 
             return base.SendAsync(request, cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing || _disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            // Release wrapped download handlers even after this handler has sent a request.
+            InnerHandler?.Dispose();
         }
     }
 }

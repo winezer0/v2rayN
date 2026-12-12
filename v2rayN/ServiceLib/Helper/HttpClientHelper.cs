@@ -146,6 +146,7 @@ public class HttpClientHelper
         : DelegatingHandler(primaryHandler)
     {
         private readonly HttpMessageInvoker _fallbackInvoker = new(fallbackHandler);
+        private bool _disposed;
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -213,11 +214,15 @@ public class HttpClientHelper
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (!disposing || _disposed)
             {
-                _fallbackInvoker.Dispose();
+                return;
             }
-            base.Dispose(disposing);
+
+            _disposed = true;
+            // DelegatingHandler may not dispose InnerHandler after a send has started.
+            _fallbackInvoker.Dispose();
+            InnerHandler?.Dispose();
         }
     }
 
