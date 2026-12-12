@@ -11,7 +11,7 @@ public class SubscriptionHandler(
     public async Task UpdateProcess(string subId)
     {
         await updateFunc?.Invoke(false, ResUI.MsgUpdateSubscriptionStart);
-        var subItem = await ConfigDbQuery.SubItems();
+        var subItem = await ConfigDbQuery.SubscriptionSubItems();
 
         if (subItem is not { Count: > 0 })
         {

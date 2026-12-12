@@ -424,7 +424,7 @@ public sealed partial class V2rayRuntime(
 
     public async Task<IReadOnlyList<SubscriptionView>> GetSubscriptionsAsync()
     {
-        var items = await ConfigDbQuery.SubItems() ?? [];
+        var items = await ConfigDbQuery.SubscriptionSubItems() ?? [];
         return items.Select(ToSubscriptionView).ToArray();
     }
 
@@ -1186,7 +1186,7 @@ public sealed partial class V2rayRuntime(
             return;
         }
 
-        foreach (var item in await ConfigDbQuery.SubItems() ?? [])
+        foreach (var item in await ConfigDbQuery.SubscriptionSubItems() ?? [])
         {
             if (item.Enabled)
             {

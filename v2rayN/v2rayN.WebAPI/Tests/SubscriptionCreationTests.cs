@@ -9,6 +9,67 @@ namespace v2rayN.WebAPI.Tests;
 public class SubscriptionCreationTests
 {
     [Test]
+    public async Task GetSubscriptionsReturnsOnlySubscriptionItems()
+    {
+        var previousLocalData = Environment.GetEnvironmentVariable(Global.LocalAppData);
+        var state = ConfigState.Instance;
+        var configField = typeof(ConfigState).GetField("_current", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(typeof(ConfigState).FullName, "_current");
+        var previousConfig = configField.GetValue(state);
+        var prefix = $"api-subscriptions-{Guid.NewGuid():N}";
+        var subscription = new SubItem
+        {
+            Id = $"{prefix}-subscription",
+            Remarks = "Subscription",
+            Url = "https://example.test/subscription",
+            SubItemType = ESubItemType.Subscription,
+        };
+        var group = new SubItem
+        {
+            Id = $"{prefix}-group",
+            Remarks = "Group",
+            Url = "https://example.test/group",
+            SubItemType = ESubItemType.Group,
+        };
+        var items = new[] { subscription, group };
+        var itemsInserted = false;
+        try
+        {
+            Environment.SetEnvironmentVariable(Global.LocalAppData, "0");
+            state.SetCurrent(new Config());
+            SQLiteHelper.Instance.CreateTable<SubItem>();
+            await SQLiteHelper.Instance.InsertAllAsync(items);
+            itemsInserted = true;
+
+            var runtime = new V2rayRuntime(null!, null!, null!, null!, null!);
+            var returnedIds = (await runtime.GetSubscriptionsAsync())
+                .Where(item => item.Id.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(item => item.Id)
+                .ToArray();
+
+            await returnedIds.SequenceEqual([subscription.Id]).Should().BeTrue();
+        }
+        finally
+        {
+            try
+            {
+                if (itemsInserted)
+                {
+                    foreach (var item in items)
+                    {
+                        await SQLiteHelper.Instance.DeleteAsync(item);
+                    }
+                }
+            }
+            finally
+            {
+                configField.SetValue(state, previousConfig);
+                Environment.SetEnvironmentVariable(Global.LocalAppData, previousLocalData);
+            }
+        }
+    }
+
+    [Test]
     public async Task EmptyUrlSubscriptionIsCreatedAndReturnedWithAnEmptyUrl()
     {
         var previousLocalData = Environment.GetEnvironmentVariable(Global.LocalAppData);

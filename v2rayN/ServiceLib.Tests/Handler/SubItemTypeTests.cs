@@ -95,6 +95,52 @@ public class SubItemTypeTests
     }
 
     [Test]
+    public async Task SubscriptionSubItemsReturnsOnlyTypedItemsWithUrls()
+    {
+        TestDatabase.Initialize();
+        var database = SQLiteHelper.Instance;
+        var prefix = Guid.NewGuid().ToString("N");
+        var subscription = new SubItem
+        {
+            Id = $"{prefix}-subscription",
+            Url = "https://example.test/sub",
+            SubItemType = ESubItemType.Subscription,
+        };
+        var groupWithUrl = new SubItem
+        {
+            Id = $"{prefix}-group",
+            Url = "https://example.test/group",
+            SubItemType = ESubItemType.Group,
+        };
+        var subscriptionWithoutUrl = new SubItem
+        {
+            Id = $"{prefix}-empty-url",
+            Url = " ",
+            SubItemType = ESubItemType.Subscription,
+        };
+        var items = new[] { subscription, groupWithUrl, subscriptionWithoutUrl };
+
+        try
+        {
+            await database.InsertAllAsync(items);
+
+            var results = (await ConfigDbQuery.SubscriptionSubItems())!
+                .Where(item => item.Id.StartsWith(prefix, StringComparison.Ordinal))
+                .ToArray();
+
+            await results.Length.Should().BeEqualTo(1);
+            await results[0].Id.Should().BeEqualTo(subscription.Id);
+        }
+        finally
+        {
+            foreach (var item in items)
+            {
+                await database.DeleteAsync(item);
+            }
+        }
+    }
+
+    [Test]
     public async Task ChangingTypePersistsWithoutRemovingProfilesOrUrl()
     {
         TestDatabase.Initialize();
