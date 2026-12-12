@@ -116,7 +116,7 @@ jobs:
     needs: [identity, build]
     runs-on: ubuntu-24.04
     env:
-      GH_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
       GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_PRERELEASE: ${{ needs.identity.outputs.prerelease }}
@@ -146,6 +146,19 @@ jobs:
             echo "No WebAPI package archives were downloaded." >&2
             exit 1
           }
+      - name: Require a release token for workflow-changing commits
+        shell: bash
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet "${RELEASE_COMMIT}^" "$RELEASE_COMMIT" -- .github/workflows; then
+            exit 0
+          fi
+          if [[ -z "$RELEASE_TOKEN" ]]; then
+            echo "This release commit changes GitHub Actions workflows. Configure the RELEASE_TOKEN repository secret with repo and workflow scopes." >&2
+            exit 1
+          fi
       - name: Import optional GPG signing key
         if: ${{ env.GPG_PRIVATE_KEY != '' }}
         shell: bash
