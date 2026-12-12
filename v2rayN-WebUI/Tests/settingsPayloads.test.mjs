@@ -1,11 +1,60 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  buildInboundSettingsBody,
   buildSettingsApplyBody,
   buildSpeedSettingsBody,
   nullableNumber,
   normalizeNullableNumbers,
 } from '../Src/Composables/settingsPayloads.ts'
+
+test('inbound payload keeps Shadowsocks secrets write-only and preserves an explicitly empty port', () => {
+  const body = buildInboundSettingsBody({
+    localPort: '10808',
+    destOverride: ['http'],
+    allowLANConn: false,
+    shadowsocks: {
+      enabled: true,
+      port: '',
+      allowLANConn: true,
+      udpEnabled: true,
+      method: 'aes-256-gcm',
+      password: '',
+      passwordConfigured: true,
+      clearPassword: false,
+    },
+  })
+
+  assert.equal(body.localPort, 10808)
+  assert.equal(body.allowLANConn, false)
+  assert.deepEqual(body.shadowsocks, {
+    enabled: true,
+    port: null,
+    allowLANConn: true,
+    udpEnabled: true,
+    method: 'aes-256-gcm',
+    password: null,
+    clearPassword: false,
+  })
+})
+
+test('inbound payload sends new passwords and explicit clear requests', () => {
+  const replaced = buildInboundSettingsBody({
+    localPort: 10808,
+    shadowsocks: { enabled: true, port: '8389', allowLANConn: true, udpEnabled: false, method: 'chacha20-ietf-poly1305', password: 'new secret' },
+  })
+  assert.equal(replaced.shadowsocks.password, 'new secret')
+  assert.equal(replaced.shadowsocks.port, 8389)
+  assert.equal(replaced.shadowsocks.allowLANConn, true)
+
+  const cleared = buildInboundSettingsBody({
+    localPort: 10808,
+    shadowsocks: { enabled: false, port: null, allowLANConn: false, udpEnabled: false, method: 'aes-256-gcm', clearPassword: true },
+  })
+  assert.equal(cleared.shadowsocks.clearPassword, true)
+  assert.equal(cleared.shadowsocks.password, null)
+  assert.equal(cleared.shadowsocks.allowLANConn, false)
+})
 
 test('nullableNumber preserves null and empty values as null', () => {
   assert.equal(nullableNumber(null), null)

@@ -42,7 +42,7 @@ try {
       for (const id of ids) {
         await navigate(id)
         if (id === 'dns') await page.waitForFunction(() => document.querySelector('.dns-page input')?.value === 'https://dns.example.invalid/dns-query')
-        if (id === 'settings') await page.waitForFunction(() => document.querySelector('.settings-page input')?.value === '1145')
+        if (id === 'settings') await page.waitForFunction(() => document.querySelector('.settings-page input[type="number"]')?.value === '1145')
         if (id === 'templates') await page.locator('.template-editor').waitFor()
         if (id === 'maintenance') await page.waitForFunction(() => document.querySelectorAll('.update-section').length >= 3)
         if (id === 'logs') await page.locator('.log-table tbody tr').nth(7).waitFor()

@@ -23,11 +23,22 @@ export function useSession(options: {
 }) {
   const t = options.t
   const managementKeyDraft = ref('')
+  const healthCheckPending = ref(false)
+  const healthCheckState = ref<'idle' | 'success' | 'error'>('idle')
+  const healthCheckMessage = ref('')
   const setupStatusReady = ref(false)
+  const setupStatusError = ref(false)
   const setupRequired = ref(false)
+  const managementKeyConfigured = ref(false)
+  const environmentKeyConfigured = ref(false)
   const setupAllowedFromRequest = ref(false)
+  const localAuthEnabled = ref(false)
+  const localAuthAvailable = ref(false)
+  const localSessionPending = ref(false)
+  const localSessionError = ref('')
+  const authenticationMode = ref<'none' | 'local' | 'management-key'>('none')
+  const manualDisconnect = ref(false)
   const setupKey = ref('')
-  const setupConfirmKey = ref('')
   const setupSubmitting = ref(false)
   const setupError = ref('')
   let refreshTimer: ReturnType<typeof setInterval> | undefined
@@ -36,17 +47,38 @@ export function useSession(options: {
   const publicRequest = options.publicRequest || fallbackApi.publicRequest
   const storageKey = options.storageKey || sessionStorageKey
 
+  function manualDisconnectKey() { return `${storageKey()}:manual-disconnect` }
+  function readManualDisconnect() {
+    try { return sessionStorage.getItem(manualDisconnectKey()) === '1' } catch { return false }
+  }
+  function persistManualDisconnect(disconnected: boolean) {
+    manualDisconnect.value = disconnected
+    try {
+      if (disconnected) sessionStorage.setItem(manualDisconnectKey(), '1')
+      else sessionStorage.removeItem(manualDisconnectKey())
+    } catch { /* In-memory disconnect remains effective until this page closes. */ }
+  }
+  manualDisconnect.value = readManualDisconnect()
+
   async function loadSetupStatus() {
     const generation = sessionGeneration
     try {
       const { response, payload } = await publicRequest('/api/setup/status')
       if (!response.ok) throw new Error(`${response.status}`)
       if (generation !== sessionGeneration) return
+      setupStatusError.value = false
       const setupStatus = payload?.data ?? payload
       setupRequired.value = Boolean(setupStatus?.setupRequired)
+      managementKeyConfigured.value = Boolean(setupStatus?.managementKeyConfigured ?? !setupStatus?.setupRequired)
+      environmentKeyConfigured.value = Boolean(setupStatus?.environmentKeyConfigured)
       setupAllowedFromRequest.value = Boolean(setupStatus?.setupAllowedFromThisRequest)
+      localAuthEnabled.value = Boolean(setupStatus?.localAuthEnabled)
+      localAuthAvailable.value = Boolean(setupStatus?.localAuthAllowedFromThisRequest)
     } catch (error) {
-      if (generation === sessionGeneration) options.showError(error)
+      if (generation === sessionGeneration) {
+        setupStatusError.value = true
+        options.showError(error)
+      }
     } finally {
       if (generation === sessionGeneration) setupStatusReady.value = true
     }
@@ -100,15 +132,45 @@ export function useSession(options: {
       }
 
       managementKeyDraft.value = ''
-      await connectWithSession(payload.data.token)
+      persistManualDisconnect(false)
+      await connectWithSession(payload.data.token, 'management-key')
     } catch (error) {
       if (generation === sessionGeneration) options.showError(error)
     }
   }
 
-  async function connectWithSession(sessionToken: string) {
+  async function testHealth() {
+    if (healthCheckPending.value) return false
+    healthCheckPending.value = true
+    healthCheckState.value = 'idle'
+    healthCheckMessage.value = ''
+    try {
+      const { response, payload } = await publicRequest('/api/health', {
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!response.ok || payload?.status !== 'ok') {
+        healthCheckState.value = 'error'
+        healthCheckMessage.value = t('auth.healthCheckFailed')
+        return false
+      }
+      healthCheckState.value = 'success'
+      healthCheckMessage.value = t('auth.healthCheckPassed')
+      return true
+    } catch (error) {
+      healthCheckState.value = 'error'
+      healthCheckMessage.value = error instanceof Error ? error.message : t('auth.healthCheckFailed')
+      return false
+    } finally {
+      healthCheckPending.value = false
+    }
+  }
+
+  async function connectWithSession(sessionToken: string, mode: 'local' | 'management-key' = 'management-key') {
     const generation = sessionGeneration
     const key = storageKey()
+    authenticationMode.value = mode
+    localSessionError.value = ''
+    persistManualDisconnect(false)
     await connectEstablishedSession({
       sessionToken,
       setToken: (token) => { options.token.value = token },
@@ -122,6 +184,38 @@ export function useSession(options: {
       onConnected: () => options.showNotice(t('auth.connected')),
       onSessionExpired: () => { if (generation === sessionGeneration) options.showNotice(t('auth.sessionExpired'), 'error') },
     })
+  }
+
+  async function connectLocally() {
+    const generation = sessionGeneration
+    if (!localAuthAvailable.value || localSessionPending.value) return false
+    localSessionPending.value = true
+    localSessionError.value = ''
+    persistManualDisconnect(false)
+    try {
+      const { response, payload } = await publicRequest('/api/auth/local-session', {
+        method: 'POST',
+        body: {},
+      })
+      if (generation !== sessionGeneration) return false
+      const data = payload?.data ?? payload
+      if (!response.ok || payload?.success !== true || typeof data?.token !== 'string') {
+        localSessionError.value = response.status === 429
+          ? t('auth.rateLimited')
+          : t('auth.localConnectFailed')
+        return false
+      }
+      await connectWithSession(data.token, 'local')
+      return true
+    } catch (error) {
+      if (generation === sessionGeneration) {
+        localSessionError.value = t('auth.localConnectFailed')
+        options.showError(error)
+      }
+      return false
+    } finally {
+      if (generation === sessionGeneration) localSessionPending.value = false
+    }
   }
 
   async function configureManagementKey() {
@@ -139,16 +233,12 @@ export function useSession(options: {
       setupError.value = t('setup.keyTooLong')
       return
     }
-    if (setupKey.value !== setupConfirmKey.value) {
-      setupError.value = t('setup.keysDoNotMatch')
-      return
-    }
-
     setupSubmitting.value = true
     try {
       const { response, payload } = await publicRequest('/api/setup', {
         method: 'POST',
-        body: { key: setupKey.value, confirmKey: setupConfirmKey.value },
+        // The API retains its confirmation contract; the UI asks for the key once.
+        body: { key: setupKey.value, confirmKey: setupKey.value },
       })
       if (generation !== sessionGeneration) return
       if (!response.ok) {
@@ -165,14 +255,14 @@ export function useSession(options: {
       }
 
       setupRequired.value = false
+      managementKeyConfigured.value = true
       const sessionToken = payload.token
       setupKey.value = ''
-      setupConfirmKey.value = ''
       if (!sessionToken) {
         setupError.value = t('setup.setupFailed')
         return
       }
-      await connectWithSession(sessionToken)
+      await connectWithSession(sessionToken, 'management-key')
     } catch (error) {
       if (generation === sessionGeneration) options.showError(error)
     } finally {
@@ -185,6 +275,7 @@ export function useSession(options: {
     fallbackApi.cancelPendingRequests()
     options.closeEvents()
     options.token.value = ''
+    authenticationMode.value = 'none'
     try {
       localStorage.removeItem(storageKey())
     } catch {
@@ -192,18 +283,18 @@ export function useSession(options: {
     }
     managementKeyDraft.value = ''
     setupKey.value = ''
-    setupConfirmKey.value = ''
     options.authenticated.value = false
     options.loading.value = false
     setupSubmitting.value = false
-    setupRequired.value = false
-    setupAllowedFromRequest.value = false
     setupError.value = ''
+    localSessionError.value = ''
+    localSessionPending.value = false
     options.resetSessionData()
   }
 
   async function disconnect() {
     const generation = sessionGeneration
+    if (localAuthAvailable.value) persistManualDisconnect(true)
     try {
       await options.request('/api/auth/logout', { method: 'POST' })
     } catch {
@@ -227,7 +318,11 @@ export function useSession(options: {
 
   return {
     token: options.token, authenticated: options.authenticated, loading: options.loading,
-    managementKeyDraft, setupStatusReady, setupRequired, setupAllowedFromRequest, setupKey, setupConfirmKey, setupSubmitting, setupError,
-    loadSetupStatus, refreshBase, login, connectWithSession, configureManagementKey, clearSession, disconnect,
+    managementKeyDraft, healthCheckPending, healthCheckState, healthCheckMessage,
+    setupStatusReady, setupStatusError, setupRequired, managementKeyConfigured, environmentKeyConfigured,
+    setupAllowedFromRequest, localAuthEnabled, localAuthAvailable, localSessionPending, localSessionError,
+    authenticationMode, manualDisconnect, setupKey, setupSubmitting, setupError,
+    loadSetupStatus, refreshBase, login, testHealth, connectWithSession, connectLocally, configureManagementKey,
+    clearSession, disconnect,
   }
 }

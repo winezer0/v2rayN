@@ -63,6 +63,43 @@ export function buildApplicationSettingsBody(app: Record<string, unknown>): Reco
   return { ...app, geoAutoUpdateInterval: defaultedNumber(app.geoAutoUpdateInterval) }
 }
 
+export function buildInboundSettingsBody(inbound: Record<string, unknown>): Record<string, unknown> {
+  const shadowsocks = (inbound.shadowsocks || {}) as Record<string, unknown>
+  const password = typeof shadowsocks.password === 'string' && shadowsocks.password !== ''
+    ? shadowsocks.password
+    : null
+  const localAuth = (inbound.localAuthentication || {}) as Record<string, unknown>
+  const extra = (inbound.additionalMixed || {}) as Record<string, unknown>
+  const { secondLocalPortEnabled: _second, newPort4LAN: _lan, user: _user, pass: _pass,
+    mixedMigrationChoices: _choices, additionalMixed: _extra, localAuthentication: _localAuth, ...base } = inbound
+  return {
+    ...base,
+    localAuthentication: {
+      enabled: Boolean(localAuth.enabled), user: localAuth.user || '',
+      password: typeof localAuth.password === 'string' && localAuth.password !== '' ? localAuth.password : null,
+      clearPassword: Boolean(localAuth.clearPassword),
+    },
+    additionalMixed: {
+      enabled: Boolean(extra.enabled), port: nullableNumber(extra.port),
+      allowLANConn: Boolean(extra.allowLANConn), udpEnabled: Boolean(extra.udpEnabled),
+      authenticationEnabled: Boolean(extra.authenticationEnabled), user: extra.user || '',
+      password: typeof extra.password === 'string' && extra.password !== '' ? extra.password : null,
+      clearPassword: Boolean(extra.clearPassword),
+    },
+    localPort: requiredNumber(inbound.localPort),
+    destOverride: inbound.destOverride || [],
+    shadowsocks: {
+      enabled: Boolean(shadowsocks.enabled),
+      port: nullableNumber(shadowsocks.port),
+      allowLANConn: Boolean(shadowsocks.allowLANConn),
+      udpEnabled: Boolean(shadowsocks.udpEnabled),
+      method: shadowsocks.method || '',
+      password,
+      clearPassword: Boolean(shadowsocks.clearPassword),
+    },
+  }
+}
+
 export function buildSettingsApplyBody(input: {
   inbound: Record<string, unknown>
   core: Record<string, unknown>
@@ -73,7 +110,7 @@ export function buildSettingsApplyBody(input: {
 }): Record<string, unknown> {
   const { inbound, core, app, speed, coreTypes, routing } = input
   return {
-    inbound: { ...inbound, localPort: requiredNumber(inbound.localPort), destOverride: inbound.destOverride || [] },
+    inbound: buildInboundSettingsBody(inbound),
     core: buildCoreSettingsBody(core),
     application: buildApplicationSettingsBody(app),
     speedTest: buildSpeedSettingsBody(speed),

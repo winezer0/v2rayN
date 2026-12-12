@@ -256,13 +256,11 @@ test('blocked browser storage cannot prevent clearing auth or credential drafts'
   }))
   session.managementKeyDraft.value = 'test-management-key'
   session.setupKey.value = 'test-setup-key'
-  session.setupConfirmKey.value = 'test-setup-key'
   session.clearSession()
   assert.equal(token.value, '')
   assert.equal(authenticated.value, false)
   assert.equal(session.managementKeyDraft.value, '')
   assert.equal(session.setupKey.value, '')
-  assert.equal(session.setupConfirmKey.value, '')
   assert.equal(resets, 1)
   await harness.dispose()
 })

@@ -45,6 +45,10 @@ export function useRuntime(options: ApiServices & { showNotice: Notice; showErro
   }
 
   function listenerDescription(listener: Dict) {
+    if (listener.name === 'shadowsocks') {
+      const transport = listener.protocols?.includes('udp') ? 'TCP/UDP' : 'TCP'
+      return `· ${transport} · ${listener.listenAddress}:${listener.port}`
+    }
     const protocols = Array.isArray(listener.protocols) ? listener.protocols.join('/') : ''
     return `${protocols ? `${protocols} ` : ''}${listener.listenAddress}:${listener.port}`
   }

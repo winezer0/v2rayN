@@ -62,16 +62,16 @@ test('shared form grids align checkbox and button rows with the neighboring cont
   assert.match(css, /@media\s*\(max-width:\s*760px\)[\s\S]*?\.form-grid \.check-inline\s*\{\s*min-height:\s*var\(--control-height-touch\)/)
 })
 
-test('sniffing options share one aligned row and routing selects use the standard control height', async () => {
+test('shared inbound options use a compact wrapping row and routing selects keep the standard control height', async () => {
   const [page, css] = await Promise.all([
     readFile(path.join(sourceRoot, 'Components/Pages/SettingsPage.vue'), 'utf8'),
     readFile(stylePath, 'utf8'),
   ])
-  assert.match(page, /class="wide-field settings-sniffing-row"[\s\S]*?state\.inboundForm\.sniffingEnabled[\s\S]*?class="settings-multi-select"/)
-  assert.match(css, /\.settings-sniffing-row\s*\{[^}]*grid-template-columns:\s*subgrid[^}]*align-items:\s*end/)
+  assert.match(page, /class="inbound-options"[\s\S]*?class="inbound-option-help"[\s\S]*?state\.inboundForm\.sniffingEnabled/)
+  assert.match(page, /class="check-inline-group"[\s\S]*?destOverrideProtocols/)
+  assert.match(css, /\.settings-page \.inbound-options,\s*\.settings-page \.shadowsocks-options \{ display: flex; flex-wrap: wrap/)
   assert.match(css, /\.routing-strategy-bar input, \.routing-strategy-bar select[^\{]*\{[^}]*min-height:\s*var\(--control-height\)/)
   assert.match(css, /\.routing-strategy-bar > \.button\s*\{\s*min-height:\s*var\(--control-height\)/)
-  assert.match(css, /@media\s*\(max-width:\s*460px\)[\s\S]*?\.settings-sniffing-row \.settings-multi-select\s*\{\s*grid-column:\s*auto/)
 })
 
 test('Core DNS save retains all profile values and reloads the profile after PUT', async () => {

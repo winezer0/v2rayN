@@ -1,8 +1,10 @@
 import { reactive, ref, type Ref } from 'vue'
 import type { ApiServices, Dict, ErrorHandler, Notice } from './types'
 import type { Translate } from './types'
-import { buildApplicationSettingsBody, buildCoreSettingsBody, buildSettingsApplyBody, buildSpeedSettingsBody } from './settingsPayloads.ts'
+import { buildApplicationSettingsBody, buildCoreSettingsBody, buildInboundSettingsBody, buildSettingsApplyBody, buildSpeedSettingsBody } from './settingsPayloads.ts'
 import { saveSettingsAndReload } from './settingsSaveFlow.ts'
+import { shadowsocksPasswordError } from './shadowsocksKey'
+import { additionalMixedError, localMixedError, initialAdditionalMixedPort } from './mixedInbound'
 
 export function useSettings(options: ApiServices & {
   t: Translate
@@ -10,6 +12,7 @@ export function useSettings(options: ApiServices & {
   showError: ErrorHandler
   loadStatus: () => Promise<void>
   coreTypes: Ref<string[]>
+  runtimeStatus: Ref<Dict | null>
   routingForm: Ref<Dict>
   routingOptions: Ref<Dict>
 }) {
@@ -32,7 +35,21 @@ export function useSettings(options: ApiServices & {
       coreType: options.canonicalCode(mapping.coreType, options.coreTypes.value),
     }))
     const inb = settings.value.inbound || {}
-    inboundForm.value = { ...inb, destOverride: inb.destOverride || [] }
+    const shadowsocks = inb.shadowsocks || {}
+    inboundForm.value = {
+      ...inb,
+      destOverride: inb.destOverride || [],
+      mixedMigrationChoice: '',
+      localAuthentication: { enabled: false, user: '', ...inb.localAuthentication, password: '', clearPassword: false },
+      additionalMixed: { authenticationEnabled: true, ...inb.additionalMixed, port: initialAdditionalMixedPort(inb.additionalMixed?.port, inb.localPort), password: '', clearPassword: false },
+      shadowsocks: {
+        ...shadowsocks,
+        allowLANConn: Boolean(shadowsocks.allowLANConn),
+        port: shadowsocks.port > 0 ? shadowsocks.port : null,
+        password: '',
+        clearPassword: false,
+      },
+    }
     const core = settings.value.core || {}
     coreForm.value = {
       ...core,
@@ -56,14 +73,9 @@ export function useSettings(options: ApiServices & {
 
   async function saveInbound() {
     try {
+      validateInbounds()
       const result = await saveSettingsAndReload(options.request, '/api/settings/inbound', {
-        method: 'PUT', body: {
-          localPort: Number(inboundForm.value.localPort), secondLocalPortEnabled: inboundForm.value.secondLocalPortEnabled,
-          udpEnabled: inboundForm.value.udpEnabled, sniffingEnabled: inboundForm.value.sniffingEnabled,
-          destOverride: inboundForm.value.destOverride || [], routeOnly: inboundForm.value.routeOnly,
-          allowLANConn: inboundForm.value.allowLANConn, newPort4LAN: inboundForm.value.newPort4LAN,
-          user: inboundForm.value.user, pass: inboundForm.value.pass,
-        },
+        method: 'PUT', body: buildInboundSettingsBody(inboundForm.value),
       }, loadSettings, options.loadStatus)
       options.showNotice(options.operationMessage(result))
     } catch (error) { options.showError(error) }
@@ -105,6 +117,7 @@ export function useSettings(options: ApiServices & {
     // A GET started before this save must not restore an older snapshot.
     loadGeneration += 1
     try {
+      validateInbounds()
       const body = buildSettingsApplyBody({
         inbound: inboundForm.value,
         core: coreForm.value,
@@ -124,7 +137,37 @@ export function useSettings(options: ApiServices & {
     }
   }
 
-  const settingsPageState = reactive({ inboundForm, coreForm, appForm, speedForm, settings, saving, coreTypes: options.coreTypes })
+  function inboundSharePath(kind: string) {
+    return kind === 'shadowsocks' ? '/api/settings/inbound/shadowsocks'
+      : '/api/settings/inbound/mixed/' + kind
+  }
+
+  async function getInboundShareOptions(kind: string) {
+    return await options.data(inboundSharePath(kind) + '/share-options')
+  }
+
+  function selectMixedMigrationChoice(id: string) {
+    const choice = settings.value.inbound?.mixedMigrationChoices?.find((item: Dict) => item.id === id)
+    inboundForm.value.mixedMigrationChoice = id
+    if (choice) {
+      inboundForm.value.additionalMixed = { ...choice.inbound, password: '', clearPassword: false }
+      inboundForm.value.allowLANConn = false
+    }
+  }
+
+  function validateInbounds() {
+    const error = localMixedError(inboundForm.value) || additionalMixedError(inboundForm.value, settings.value.inbound)
+      || shadowsocksPasswordError(inboundForm.value.shadowsocks || {}, settings.value.inbound?.shadowsocks)
+    if (error) throw new Error(options.t(error))
+  }
+
+  async function generateInboundShare(kind: string, address: string, remarks: string) {
+    return await options.data(inboundSharePath(kind) + '/share', {
+      method: 'POST', body: { address, remarks },
+    })
+  }
+
+  const settingsPageState = reactive({ inboundForm, coreForm, appForm, speedForm, settings, saving, coreTypes: options.coreTypes, runtimeStatus: options.runtimeStatus })
 
   function reset() {
     loadGeneration += 1
@@ -135,5 +178,5 @@ export function useSettings(options: ApiServices & {
     speedForm.value = {}
   }
 
-  return { settings, inboundForm, coreForm, appForm, speedForm, loadSettings, settingsPageState, reset, settingsPageActions: { saveInbound, saveCoreSettings, saveAppSettings, saveSpeedSettings, saveCoreTypes, saveAllSettings, toggleDestOverride } }
+  return { settings, inboundForm, coreForm, appForm, speedForm, loadSettings, settingsPageState, reset, settingsPageActions: { saveInbound, saveCoreSettings, saveAppSettings, saveSpeedSettings, saveCoreTypes, saveAllSettings, toggleDestOverride, selectMixedMigrationChoice, getInboundShareOptions, generateInboundShare } }
 }

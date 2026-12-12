@@ -62,6 +62,9 @@ function fallbackRuleName(rule: Record<string, any>) {
         <div class="mobile-rule-actions">
           <span class="muted">{{ t('common.selected', { count: state.selectedRuleIds.length }) }}</span>
           <ActionDropdown :label="t('routing.batchActions')">
+            <button class="action-menu-item" role="menuitem" :disabled="!state.routingRules.length || allRulesSelected" @click="actions.toggleAllRules">{{ t('common.selectAll') }}</button>
+            <button class="action-menu-item" role="menuitem" :disabled="!state.selectedRuleIds.length" @click="state.selectedRuleIds = []">{{ t('common.clearSelection') }}</button>
+            <div class="action-menu-separator" role="separator"></div>
             <button class="action-menu-item" role="menuitem" :disabled="!state.selectedRuleIds.length" @click="actions.exportSelectedRules">{{ t('routing.exportSelected') }}</button>
             <button v-for="direction in ['top', 'up', 'down', 'bottom']" :key="direction" class="action-menu-item" role="menuitem" :disabled="!state.selectedRuleIds.length" @click="actions.moveSelectedRules(direction)">{{ t(`nodes.${direction}`) }}</button>
             <button class="action-menu-item danger" role="menuitem" :disabled="!state.selectedRuleIds.length || state.deletingSelectedRules" @click="actions.deleteSelectedRules">{{ t('common.deleteSelected', { count: state.selectedRuleIds.length }) }}</button>

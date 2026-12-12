@@ -38,7 +38,15 @@ try {
         if (id === 'subscriptions') await page.locator('[data-subscription-id="long"]').waitFor()
         if (id === 'routing') await page.locator('.rule-row').first().waitFor()
         if (id === 'dns') await page.waitForFunction(() => document.querySelector('.dns-page input')?.value === 'https://dns.example.invalid/dns-query')
-        if (id === 'settings') await page.waitForFunction(() => document.querySelector('.settings-page input')?.value === '1145')
+        if (id === 'settings') {
+          try {
+            await page.waitForFunction(() => document.querySelector('.settings-page input[type="number"]')?.value === '1145')
+          } catch (error) {
+            const values = await page.locator('.settings-page input').evaluateAll(inputs => inputs.map(input => input.value))
+            console.error(`Settings fixture did not load (${locale} ${width}px); input values: ${JSON.stringify(values)}; page errors: ${JSON.stringify(errors)}`)
+            throw error
+          }
+        }
         if (id === 'templates') await page.locator('.template-editor').waitFor()
         if (id === 'maintenance') await page.waitForFunction(() => document.querySelectorAll('.maintenance-page .update-section').length >= 3)
         if (id === 'logs') await page.locator('.log-table tbody tr').nth(7).waitFor()

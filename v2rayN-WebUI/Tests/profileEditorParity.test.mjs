@@ -44,7 +44,7 @@ test('Core sniffing status is canonical and absent when sniffing is disabled', a
     readFile(path.join(sourceRoot, 'Components/RuntimeStrip.vue'), 'utf8'),
   ])
   assert.match(runtime, /options\.data\('\/api\/status'\)/)
-  assert.match(strip, /v-if="state\.status\?\.sniffingEnabled"[\s\S]*?destOverride[\s\S]*?join\(' \/ '\)/)
+  assert.match(strip, /v-if="!mihomo && state\.status\?\.sniffingEnabled"[\s\S]*?destOverride[\s\S]*?join\(' \/ '\)/)
 })
 
 test('profile save normalization preserves Desktop nullable and zero semantics', () => {

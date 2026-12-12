@@ -5,11 +5,17 @@ import { createSourceHarness } from './helpers/loadSource.mjs'
 
 function harnessFor(t, overrides = {}) {
   const harness = createSourceHarness()
-  const names = ['fetch', 'localStorage', 'window', 'location', 'document', 'EventSource']
+  const names = ['fetch', 'localStorage', 'sessionStorage', 'window', 'location', 'document', 'EventSource']
   const previous = Object.fromEntries(names.map(name => [name, globalThis[name]]))
   const storage = new Map()
   globalThis.location = { origin: 'https://dashboard.example', protocol: 'https:' }
-  globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }
+  globalThis.localStorage = {
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+    key: index => [...storage.keys()][index] ?? null,
+    get length() { return storage.size },
+  }
   globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {} }
   globalThis.document = { documentElement: { dataset: {}, style: {} }, querySelector: () => null, addEventListener() {}, removeEventListener() {} }
   Object.assign(globalThis, overrides)
@@ -23,110 +29,74 @@ function harnessFor(t, overrides = {}) {
   return { harness, storage, endpoint: harness.loadSource('Src/Composables/apiEndpoint.ts') }
 }
 
-test('API base normalization accepts only http(s) endpoints and keeps proxy prefixes', t => {
+test('API resolver accepts only same-origin /api routes', t => {
   const { endpoint } = harnessFor(t)
-  for (const [input, expected] of [['', ''], ['  ', ''], ['HTTP://EXAMPLE.COM:80/proxy/// ', 'http://example.com/proxy'], ['https://API.example.com:443', 'https://api.example.com'], ['http://[::1]:5080/', 'http://[::1]:5080']]) {
-    assert.equal(endpoint.normalizeApiBase(input), expected)
-  }
-  for (const input of ['ftp://example.com', '//example.com', 'http://user:secret@example.com', 'https://example.com?q=1', 'https://example.com?', 'https://example.com#fragment', 'http://bad\\host', 'not a URL']) assert.throws(() => endpoint.normalizeApiBase(input))
-})
-
-test('REST, login, setup, backup and SSE paths compose without losing the path prefix', t => {
-  const { endpoint } = harnessFor(t)
-  for (const route of ['/api/status', '/api/auth/login', '/api/setup', '/api/backup/download', '/api/auth/sse-ticket', '/api/events?sse_ticket=one&include_logs=true']) {
+  for (const route of ['/api/status', '/api/auth/login', '/api/setup', '/api/backup/download', '/api/events?sse_ticket=one&include_logs=true']) {
     assert.equal(endpoint.resolveApiUrl(route), route)
-    assert.equal(endpoint.resolveApiUrl(route, 'http://127.0.0.1:5080/proxy/'), 'http://127.0.0.1:5080/proxy' + route)
   }
-  for (const route of ['https://evil.example/api', '//evil.example/api', '/NotifyIcon1.ico', '/api/../../outside', '/api/%2e%2e/outside']) assert.throws(() => endpoint.resolveApiUrl(route, 'https://api.example/prefix'))
+  for (const route of [
+    'https://evil.example/api',
+    '//evil.example/api',
+    '/NotifyIcon1.ico',
+    '/api/../../outside',
+    '/api/%2e%2e/outside',
+    '/api/status#fragment',
+    '/api\\status',
+  ]) assert.throws(() => endpoint.resolveApiUrl(route))
 })
 
-test('session identity includes normalized origin and prefix, not just the WebUI origin', t => {
-  const { endpoint } = harnessFor(t)
-  assert.equal(endpoint.sessionStorageKey('http://127.0.0.1:5080/'), endpoint.sessionStorageKey('http://127.0.0.1:5080'))
-  assert.equal(endpoint.sessionStorageKey(''), endpoint.sessionStorageKey('https://dashboard.example'))
-  assert.notEqual(endpoint.sessionStorageKey('http://127.0.0.1:5080'), endpoint.sessionStorageKey('http://192.168.1.10:5080'))
-  assert.notEqual(endpoint.sessionStorageKey('https://api.example/a'), endpoint.sessionStorageKey('https://api.example/b'))
+test('session storage is scoped only to the browser origin and legacy Backend hosts are removed', t => {
+  const { endpoint, storage } = harnessFor(t)
+  const currentKey = endpoint.sessionStorageKey()
+  assert.equal(currentKey, 'v2rayn-api-session:https%3A%2F%2Fdashboard.example')
+  assert.equal(endpoint.sessionStorageKey('https://dashboard.example'), currentKey)
+  assert.notEqual(endpoint.sessionStorageKey('http://127.0.0.1:5080'), currentKey)
+
+  storage.set('v2rayn-api-endpoint', 'https://old-api.example')
+  storage.set('v2rayn-api-endpoint-history', '[\"https://old-api.example\"]')
+  storage.set('v2rayn-web-token', 'legacy-token')
+  storage.set('v2rayn-api-session:https%3A%2F%2Fold-api.example', 'old-host-token')
+  storage.set(currentKey, 'same-origin-token')
+  endpoint.clearLegacyBackendStorage(currentKey)
+
+  assert.deepEqual([...storage.entries()], [[currentKey, 'same-origin-token']])
 })
 
-test('explicit localhost and private IP address spaces are recognized without DNS requests', t => {
-  const { endpoint } = harnessFor(t)
-  for (const host of ['localhost', '127.0.0.1', '[::1]']) assert.equal(endpoint.addressSpace(`http://${host}:5080`), 'loopback')
-  for (const host of ['10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.10', '[fd00::1]']) assert.equal(endpoint.addressSpace(`http://${host}:5080`), 'local')
-  for (const host of ['172.32.0.1', '8.8.8.8', 'api.example', '127.attacker.example']) assert.equal(endpoint.addressSpace(`http://${host}:5080`), 'public')
-  assert.deepEqual(endpoint.localNetworkFetchOptions('http://127.0.0.1:5080'), {}) // unsupported Node/Firefox extension
-  assert.equal(endpoint.networkFailureKey('http://127.0.0.1:5080'), 'backend.localNetworkFailure')
-  assert.equal(endpoint.networkFailureKey('http://api.example'), 'backend.mixedContentFailure')
-})
-
-test('all requests use one resolver, public exchanges omit Bearer and redirects/cookies are disabled', async t => {
+test('API requests use relative paths, omit session auth for public calls, and never persist the key', async t => {
   const { harness } = harnessFor(t)
   const { useApi } = harness.loadSource('Src/Composables/useApi.ts')
   const calls = []
-  globalThis.fetch = async (url, init) => { calls.push({ url, init }); return Response.json({ success: true, data: {} }) }
-  const api = useApi({ getBase: () => 'http://127.0.0.1:5080/prefix', getToken: () => 'scoped-token', onUnauthorized() {}, translateKey: key => key })
-  await api.publicRequest('/api/auth/login', { method: 'POST', body: { key: 'input-only-key' } })
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init })
+    return Response.json({ success: true, data: {} })
+  }
+  const api = useApi({ getToken: () => 'same-origin-session', onUnauthorized() {}, translateKey: key => key })
+  await api.publicRequest('/api/auth/login', { method: 'POST', body: { key: 'input-only-management-key' } })
   await api.request('/api/status')
-  assert.equal(calls[0].url, 'http://127.0.0.1:5080/prefix/api/auth/login')
+  assert.equal(calls[0].url, '/api/auth/login')
   assert.equal(calls[0].init.headers.has('Authorization'), false)
-  assert.equal(calls[1].init.headers.get('Authorization'), 'Bearer scoped-token')
-  assert.equal(calls[1].init.credentials, 'omit')
+  assert.equal(calls[0].init.headers.has('X-Session-Token'), false)
+  assert.equal(calls[1].url, '/api/status')
+  assert.equal(calls[1].init.headers.get('Authorization'), null)
+  assert.equal(calls[1].init.headers.get('X-Session-Token'), 'same-origin-session')
+  assert.equal(calls[1].init.credentials, 'same-origin')
   assert.equal(calls[0].init.redirect, 'error')
+  assert.equal(calls[0].init.body, '{\"key\":\"input-only-management-key\"}')
 })
 
-test('Backend switching aborts login as well as REST; late responses cannot install old tokens', async t => {
+test('API client rejects host switching and aborts requests when the session changes', async t => {
   const { harness } = harnessFor(t)
   const { useApi } = harness.loadSource('Src/Composables/useApi.ts')
-  const { useSession } = harness.loadSource('Src/Composables/useSession.ts')
-  let base = 'http://127.0.0.1:5080/a'
-  const token = harness.vue.ref('')
-  const authenticated = harness.vue.ref(false)
-  const pending = []
-  globalThis.fetch = async (url, init) => url.endsWith('/api/setup/status')
-    ? Response.json({ setupRequired: false })
-    : new Promise(resolve => pending.push({ url, init, resolve }))
-  const api = useApi({ getBase: () => base, getToken: () => token.value, onUnauthorized() {}, translateKey: key => key })
-  const session = harness.setup(() => useSession({ token, authenticated, loading: harness.vue.ref(false), ...api, t: key => key, showNotice() {}, showError() {}, closeEvents() {}, openEvents() {}, refreshData: async () => {}, loadConnectedData: async () => {}, loadProfiles: async () => {}, resetSessionData: api.cancelPendingRequests }))
-  session.managementKeyDraft.value = 'old-input-key'
-  const login = session.login()
-  while (!pending.length) await Promise.resolve()
-  session.clearSession()
-  base = 'http://192.168.1.10:5080/b'
-  assert.equal(pending[0].init.signal.aborted, true)
-  pending[0].resolve(Response.json({ success: true, data: { token: 'old-backend-token' } }))
-  await login
-  assert.equal(token.value, '')
-  assert.equal(authenticated.value, false)
-  const rest = api.request('/api/status')
-  assert.equal(pending[1].url, base + '/api/status')
-  assert.equal(pending[1].init.headers.has('Authorization'), false)
-  pending[1].resolve(Response.json({ success: true }))
-  await rest
-})
-
-test('standalone App does not touch the API on load, and changing Backend clears SSE/runtime/drafts', async t => {
-  const { harness, storage } = harnessFor(t)
-  window.__V2RAYN_WEBUI_CONFIG__ = { apiBaseUrl: 'http://127.0.0.1:5080' }
-  storage.set('v2rayn-web-token', 'legacy-unscoped-token')
-  let calls = 0
-  const cleanupRequests = []
-  globalThis.fetch = async (url, init) => { calls++; cleanupRequests.push({ url, init }); return Response.json({ success: true }) }
-  const component = harness.loadSource('Src/App.vue').default
-  const app = harness.setup(() => component.setup({}, { expose() {} }))
-  for (const hook of harness.mounted) await hook()
-  assert.equal(calls, 0)
-  assert.equal(app.sessionToken.value, '')
-  app.sessionToken.value = 'old-scoped-token'
-  app.runtime.status.value = { coreRunning: true }
-  app.session.managementKeyDraft.value = 'input-only-key'
-  app.backend.draft.value = 'http://192.168.1.10:5080'
-  assert.equal(app.applyBackend(), true)
-  assert.equal(app.sessionToken.value, '')
-  assert.equal(app.runtime.status.value, null)
-  assert.equal(app.session.managementKeyDraft.value, '')
-  assert.equal(calls, 1)
-  assert.equal(cleanupRequests[0].url, 'http://127.0.0.1:5080/api/auth/logout')
-  assert.equal(cleanupRequests[0].init.headers.get('Authorization'), 'Bearer old-scoped-token')
-  assert.ok([...storage.values()].every(value => !value.includes('token') && !value.includes('input-only-key')))
+  let token = 'first-session'
+  let resolve
+  const api = useApi({ getToken: () => token, onUnauthorized() {}, translateKey: key => key })
+  globalThis.fetch = async () => new Promise(complete => { resolve = complete })
+  assert.throws(() => api.resolveUrl('https://other-host.example/api/status'))
+  const pending = api.request('/api/status')
+  api.cancelPendingRequests()
+  token = 'new-session'
+  resolve(Response.json({ success: true }))
+  await assert.rejects(pending, { name: 'AbortError' })
 })
 
 test('new API update identity is consumed without breaking the legacy API name', async t => {
@@ -141,7 +111,7 @@ test('new API update identity is consumed without breaking the legacy API name',
   assert.deepEqual(saved.checkPreReleaseCoreTypes, ['v2rayN.WebAPI'])
 })
 
-test('SSE EventSource uses the selected Backend prefix and discards an old pending ticket', async t => {
+test('SSE uses the same-origin API route and discards a pending ticket after disconnect', async t => {
   const { harness } = harnessFor(t)
   const { useEvents } = harness.loadSource('Src/Composables/useEvents.ts')
   const { resolveApiUrl } = harness.loadSource('Src/Composables/apiEndpoint.ts')
@@ -155,22 +125,38 @@ test('SSE EventSource uses the selected Backend prefix and discards an old pendi
   }
   let complete
   const status = harness.vue.ref(null)
-  const events = harness.setup(() => useEvents({ token: harness.vue.ref('session'), activePage: harness.vue.ref('nodes'), status, logs: harness.vue.ref([]), logTotal: harness.vue.ref(0), logPage: harness.vue.ref(1), logPageSize: 100, t: key => key, showNotice() {}, matchesLogFilter: () => true, request: () => new Promise(resolve => { complete = resolve }), resolveUrl: route => resolveApiUrl(route, 'http://127.0.0.1:5080/prefix'), loadOperations: async () => {} }))
+  const events = harness.setup(() => useEvents({
+    token: harness.vue.ref('session'),
+    activePage: harness.vue.ref('nodes'),
+    status,
+    logs: harness.vue.ref([]),
+    logTotal: harness.vue.ref(0),
+    logPage: harness.vue.ref(1),
+    logPageSize: 100,
+    t: key => key,
+    showNotice() {},
+    matchesLogFilter: () => true,
+    request: () => new Promise(resolve => { complete = resolve }),
+    resolveUrl: route => resolveApiUrl(route),
+    loadGroups: async () => {}, loadProfiles: async () => {}, loadSubscriptions: async () => {}, loadStatus: async () => {},
+    loadRouting: async () => {}, loadOperations: async () => {}, onCoreUpdateProgress() {}, onCoreUpdateBatchComplete() {},
+    onGeoUpdateComplete() {}, onSpeedTestResult() {}, onLogsCleared() {},
+  }))
   events.openEvents()
   complete({ data: { ticket: 'one-time-ticket' } })
   await Promise.resolve()
-  assert.equal(sources[0].url, 'http://127.0.0.1:5080/prefix/api/events?sse_ticket=one-time-ticket&include_logs=false')
+  assert.equal(sources[0].url, '/api/events?sse_ticket=one-time-ticket&include_logs=false')
   events.openEvents()
   assert.equal(sources[0].closed, true)
   events.closeEvents()
   complete({ data: { ticket: 'old-ticket' } })
   await Promise.resolve()
   assert.equal(sources.length, 1)
-  sources[0].listeners.get('status')({ data: JSON.stringify({ privateOldBackend: true }) })
-  assert.equal(status.value, null, 'late old SSE messages cannot restore runtime state')
+  sources[0].listeners.get('status')({ data: JSON.stringify({ stale: true }) })
+  assert.equal(status.value, null)
 })
 
-test('changing sessions resets the old Backend log generation as well as reactive logs', async t => {
+test('changing a session resets the old log generation before accepting new SSE entries', async t => {
   const { harness } = harnessFor(t)
   const { useEvents } = harness.loadSource('Src/Composables/useEvents.ts')
   const sources = []
@@ -183,38 +169,168 @@ test('changing sessions resets the old Backend log generation as well as reactiv
     emit(name, data) { this.listeners.get(name)?.({ data: JSON.stringify(data) }) }
   }
   const logs = harness.vue.ref([])
-  const events = harness.setup(() => useEvents({ token: harness.vue.ref('session'), activePage: harness.vue.ref('logs'), status: harness.vue.ref(null), logs, logTotal: harness.vue.ref(0), logPage: harness.vue.ref(1), logPageSize: 100, t: key => key, showNotice() {}, matchesLogFilter: () => true, request: async () => ({ data: { ticket: 'ticket' } }), loadOperations: async () => {}, onLogsCleared() {} }))
-  events.openEvents(); await Promise.resolve()
+  const events = harness.setup(() => useEvents({
+    token: harness.vue.ref('session'),
+    activePage: harness.vue.ref('logs'),
+    status: harness.vue.ref(null),
+    logs,
+    logTotal: harness.vue.ref(0),
+    logPage: harness.vue.ref(1),
+    logPageSize: 100,
+    t: key => key,
+    showNotice() {},
+    matchesLogFilter: () => true,
+    request: async () => ({ data: { ticket: 'ticket' } }),
+    loadGroups: async () => {}, loadProfiles: async () => {}, loadSubscriptions: async () => {}, loadStatus: async () => {},
+    loadRouting: async () => {}, loadOperations: async () => {}, onCoreUpdateProgress() {}, onCoreUpdateBatchComplete() {},
+    onGeoUpdateComplete() {}, onSpeedTestResult() {}, onLogsCleared() {},
+  }))
+  events.openEvents()
+  await Promise.resolve()
   sources[0].emit('logs-cleared', { generation: 10 })
   events.resetEvents()
-  events.openEvents(); await Promise.resolve()
-  sources[1].emit('log', { generation: 0, message: 'new Backend log' })
+  events.openEvents()
+  await Promise.resolve()
+  sources[1].emit('log', { generation: 0, message: 'stale log' })
   await new Promise(resolve => setTimeout(resolve, 100))
-  assert.equal(logs.value[0]?.message, 'new Backend log')
+  assert.deepEqual(logs.value, [{ generation: 0, message: 'stale log' }])
 })
 
-test('setup uses the shared public transport and endpoint-scoped storage, never WebUI origin or Management Key persistence', async t => {
+test('one setup-key input satisfies the API confirmation contract without persisting the key', async t => {
   const { harness, storage, endpoint } = harnessFor(t)
   const { useApi } = harness.loadSource('Src/Composables/useApi.ts')
   const { useSession } = harness.loadSource('Src/Composables/useSession.ts')
   const calls = []
-  const base = 'https://api.example/reverse-proxy'
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init })
+    return Response.json({ success: true, token: 'new-session-token' })
+  }
   const token = harness.vue.ref('')
-  globalThis.fetch = async (url, init) => { calls.push({ url, init }); return Response.json({ token: 'new-session-token' }) }
-  const api = useApi({ getBase: () => base, getToken: () => token.value, onUnauthorized() {}, translateKey: key => key })
-  const session = harness.setup(() => useSession({ token, authenticated: harness.vue.ref(false), loading: harness.vue.ref(false), ...api, storageKey: () => endpoint.sessionStorageKey(base), t: key => key, showNotice() {}, showError: error => { throw error }, closeEvents() {}, openEvents() {}, refreshData: async () => {}, loadConnectedData: async () => {}, loadProfiles: async () => {}, resetSessionData() {} }))
-  // A real cross-origin Backend reports false. Exercise its URL only with an
-  // explicitly allowed fixture; setup denial itself is covered by Backend tests.
+  const api = useApi({ getToken: () => token.value, onUnauthorized() {}, translateKey: key => key })
+  const session = harness.setup(() => useSession({
+    token,
+    authenticated: harness.vue.ref(false),
+    loading: harness.vue.ref(false),
+    ...api,
+    t: key => key,
+    showNotice() {},
+    showError: error => { throw error },
+    closeEvents() {},
+    openEvents() {},
+    refreshData: async () => {},
+    loadConnectedData: async () => {},
+    loadProfiles: async () => {},
+    resetSessionData() {},
+  }))
   session.setupAllowedFromRequest.value = true
-  session.setupKey.value = session.setupConfirmKey.value = 'input-only-management-key'
+  session.setupKey.value = 'input-only-management-key'
   await session.configureManagementKey()
-  assert.equal(calls[0].url, base + '/api/setup')
-  assert.equal(calls[0].init.headers.has('Authorization'), false)
-  assert.equal(storage.get(endpoint.sessionStorageKey(base)), 'new-session-token')
+  assert.equal(calls[0].url, '/api/setup')
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    key: 'input-only-management-key',
+    confirmKey: 'input-only-management-key',
+  })
   assert.equal([...storage.values()].includes('input-only-management-key'), false)
+  assert.equal(storage.get(endpoint.sessionStorageKey()), 'new-session-token')
 })
 
-test('network calls cannot regress to scattered fetches, and icons/config belong to the UI origin', async () => {
+test('local auth uses an ordinary API session and explicit disconnect persists until reconnect', async t => {
+  const { harness, storage, endpoint } = harnessFor(t)
+  const sessionStorageValues = new Map()
+  globalThis.sessionStorage = {
+    getItem: key => sessionStorageValues.get(key) ?? null,
+    setItem: (key, value) => sessionStorageValues.set(key, value),
+    removeItem: key => sessionStorageValues.delete(key),
+  }
+  const { useApi } = harness.loadSource('Src/Composables/useApi.ts')
+  const { useSession } = harness.loadSource('Src/Composables/useSession.ts')
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init })
+    if (url === '/api/setup/status') return Response.json({ success: true, data: {
+      setupRequired: true,
+      managementKeyConfigured: false,
+      localAuthEnabled: true,
+      localAuthAllowedFromThisRequest: true,
+    } })
+    if (url === '/api/auth/local-session') return Response.json({ success: true, data: { token: 'local-session-token' } })
+    if (url === '/api/auth/logout') return Response.json({ success: true })
+    return Response.json({ success: true, data: {} })
+  }
+  const token = harness.vue.ref('')
+  const authenticated = harness.vue.ref(false)
+  const api = useApi({ getToken: () => token.value, onUnauthorized() {}, translateKey: key => key })
+  const session = harness.setup(() => useSession({
+    token,
+    authenticated,
+    loading: harness.vue.ref(false),
+    ...api,
+    storageKey: () => endpoint.sessionStorageKey(),
+    t: key => key,
+    showNotice() {},
+    showError: error => { throw error },
+    closeEvents() {},
+    openEvents() {},
+    refreshData: async () => {},
+    loadConnectedData: async () => {},
+    loadProfiles: async () => {},
+    resetSessionData() {},
+  }))
+
+  await session.loadSetupStatus()
+  assert.equal(session.setupRequired.value, true, 'missing Management Key setup remains visible in session state')
+  assert.equal(session.localAuthAvailable.value, true)
+  assert.equal(await session.connectLocally(), true)
+  assert.equal(session.authenticationMode.value, 'local')
+  assert.equal(token.value, 'local-session-token')
+  assert.equal(authenticated.value, true)
+  assert.equal(calls.some(call => call.url === '/api/auth/login'), false)
+  assert.equal(storage.get(endpoint.sessionStorageKey()), 'local-session-token')
+
+  await session.disconnect()
+  assert.equal(authenticated.value, false)
+  assert.equal(session.manualDisconnect.value, true)
+  assert.equal(sessionStorageValues.get(endpoint.sessionStorageKey() + ':manual-disconnect'), '1')
+
+  await session.loadSetupStatus()
+  assert.equal(session.manualDisconnect.value, true, 'reloading auth policy keeps the explicit disconnect choice')
+  assert.equal(await session.connectLocally(), true, 'the visible reconnect action can explicitly resume the local session')
+  assert.equal(session.manualDisconnect.value, false)
+  assert.equal(authenticated.value, true)
+})
+
+test('same-origin App does not silently recreate a local session after explicit disconnect', async t => {
+  const { harness, endpoint } = harnessFor(t)
+  const sessionStorageValues = new Map()
+  globalThis.location = { origin: 'http://127.0.0.1:5080', protocol: 'http:' }
+  window.location = globalThis.location
+  globalThis.sessionStorage = {
+    getItem: key => sessionStorageValues.get(key) ?? null,
+    setItem: (key, value) => sessionStorageValues.set(key, value),
+    removeItem: key => sessionStorageValues.delete(key),
+  }
+  sessionStorageValues.set(endpoint.sessionStorageKey() + ':manual-disconnect', '1')
+
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init })
+    if (url === '/api/setup/status') return Response.json({ success: true, data: {
+      setupRequired: true,
+      managementKeyConfigured: false,
+      localAuthEnabled: true,
+      localAuthAllowedFromThisRequest: true,
+    } })
+    return Response.json({ success: true, data: {} })
+  }
+  const app = harness.setup(() => harness.loadSource('Src/App.vue').default.setup({}, { expose() {} }))
+  for (const hook of harness.mounted) await hook()
+
+  assert.deepEqual(calls.map(call => call.url), ['/api/setup/status'])
+  assert.equal(app.authenticated.value, false)
+  assert.equal(app.sessionToken.value, '')
+})
+
+test('network calls stay behind the API client and application assets use the UI origin', async () => {
   async function check(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const file = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory)
@@ -228,10 +344,10 @@ test('network calls cannot regress to scattered fetches, and icons/config belong
   }
   await check(new URL('../Src/', import.meta.url))
   const app = await readFile(new URL('../Src/App.vue', import.meta.url), 'utf8')
-  assert.match(app, /proxy: '\.\/NotifyIcon2.ico', off: '\.\/NotifyIcon1.ico'/)
+  assert.match(app, /proxy: '\.\/NotifyIcon2\.ico', off: '\.\/NotifyIcon1\.ico'/)
   const screen = await readFile(new URL('../Src/Features/Session/SessionScreen.vue', import.meta.url), 'utf8')
-  assert.match(screen, /const brandLogoSrc = '\.\/v2rayN.png'/)
-  assert.match(screen, /:src="brandLogoSrc"/)
+  assert.match(screen, /const brandLogoSrc = '\.\/v2rayN\.png'/)
+  assert.match(screen, /:src=\"brandLogoSrc\"/)
   const index = await readFile(new URL('../index.html', import.meta.url), 'utf8')
-  assert.match(index, /src="\.\/webui-config.js"/)
+  assert.doesNotMatch(index, /webui-config/)
 })

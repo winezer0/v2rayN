@@ -55,6 +55,11 @@
   "speedtest.settingsSaved",
   "speedtest.result",
   "settings.invalidPort",
+  "settings.inboundPortConflict",
+  "settings.invalidShadowsocksMethod",
+  "settings.invalidShadowsocksPassword",
+  "settings.shadowsocksCoreUnsupported",
+  "settings.shadowsocksPasswordRequired",
   "settings.invalidCoreLogLevel",
   "settings.invalidCoreValue",
   "settings.invalidFragment",
@@ -105,5 +110,11 @@
   "backup.webdavCheckSucceeded",
   "backup.webdavCheckFailed",
   "backup.webdavBackupSucceeded",
-  "backup.webdavRestoreFailed"
+  "backup.webdavRestoreFailed",
+  "settings.mixedMigrationRequired",
+  "settings.mixedCredentialsRequired",
+  "settings.mixedPortRequired",
+  "settings.mixedUnsupported",
+  "settings.mixedShareUnavailable",
+  "settings.localMixedCredentialsRequired"
 ]

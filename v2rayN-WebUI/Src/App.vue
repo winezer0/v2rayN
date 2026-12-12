@@ -35,17 +35,14 @@ import { useTemplates } from './Composables/useTemplates'
 import { useTheme } from './Composables/useTheme'
 import { readStoredValue, writeStoredValue } from './Composables/browserStorage'
 import type { Dict } from './Composables/types'
-import { useBackend } from './Composables/useBackend'
-import { normalizeApiBase, networkFailureKey } from './Composables/apiEndpoint'
+import { clearLegacyBackendStorage, sessionStorageKey } from './Composables/apiEndpoint'
 
 const { t, locale } = useI18n()
 const theme = useTheme()
-const backend = useBackend()
-// Old unscoped tokens have no trustworthy Backend identity; require a fresh login.
-try { localStorage.removeItem('v2rayn-web-token') } catch { /* Storage may be blocked. */ }
-const sessionToken = ref(backend.isSameOrigin() ? readStoredValue(backend.storageKey()) || '' : '')
-const connectionTesting = ref(false)
-let connectionGeneration = 0
+const currentSessionKey = sessionStorageKey()
+clearLegacyBackendStorage(currentSessionKey)
+const sessionToken = ref(readStoredValue(currentSessionKey) || '')
+const retrying = ref(false)
 const authenticated = ref(false)
 const loading = ref(false)
 const activePage = ref('nodes')
@@ -76,7 +73,7 @@ function translateKey(key?: string | null): string {
 }
 
 let clearSession = () => {}
-const api = uiRequests.decorate(useApi({ getToken: () => sessionToken.value, getBase: () => backend.base.value, onUnauthorized: () => clearSession(), translateKey }))
+const api = uiRequests.decorate(useApi({ getToken: () => sessionToken.value, onUnauthorized: () => clearSession(), translateKey }))
 const runtime = useRuntime({ ...api, showNotice, showError })
 const profiles = useProfiles({
   ...api, t, showNotice, showError, confirm: confirmDestructive,
@@ -90,7 +87,7 @@ const subscriptions = useSubscriptions({
 })
 const routing = useRouting({ ...api, t, showNotice, showError, confirm: confirmDestructive, loadStatus: runtime.loadStatus })
 const dns = useDns({ ...api, t, showNotice, showError })
-const settings = useSettings({ ...api, t, showNotice, showError, loadStatus: runtime.loadStatus, coreTypes: profiles.coreTypes, routingForm: routing.routingForm, routingOptions: routing.routingOptions })
+const settings = useSettings({ ...api, t, showNotice, showError, loadStatus: runtime.loadStatus, runtimeStatus: runtime.status, coreTypes: profiles.coreTypes, routingForm: routing.routingForm, routingOptions: routing.routingOptions })
 const templates = useTemplates({ ...api, showNotice, showError })
 let clearRealtimeLogQueue = (_generation?: number) => {}
 const maintenance = useMaintenance({
@@ -108,7 +105,7 @@ const events = useEvents({
     subscriptionProgress.value = { ...subscriptionProgress.value, [id]: String(progress.rawLog || '').slice(0, 1000) }
   },
   request: api.request, resolveUrl: api.resolveUrl, t, showNotice, matchesLogFilter: logs.matchesLogFilter,
-  networkFailureMessage: () => t(networkFailureKey(backend.base.value)),
+  networkFailureMessage: () => t('backend.networkFailure'),
   loadGroups: profiles.loadGroups, loadProfiles: profiles.loadProfiles, loadSubscriptions: subscriptions.loadSubscriptions,
   loadStatus: runtime.loadStatus, loadRouting: () => routing.loadRouting({ preserveRuleDraft: true }), loadOperations: runtime.loadOperations,
   onCoreUpdateProgress: maintenance.recordCoreUpdateProgress,
@@ -135,7 +132,7 @@ async function loadConnectedData() {
 }
 
 const session = useSession({
-  token: sessionToken, authenticated, loading, request: api.request, publicRequest: api.publicRequest, storageKey: backend.storageKey, t, showNotice, showError,
+  token: sessionToken, authenticated, loading, request: api.request, publicRequest: api.publicRequest, storageKey: () => currentSessionKey, t, showNotice, showError,
   closeEvents: events.resetEvents, openEvents: events.openEvents,
   refreshData: async () => {
     await profiles.loadGroups()
@@ -165,62 +162,26 @@ const session = useSession({
 })
 clearSession = session.clearSession
 
-function applyBackend(): boolean {
-  backend.error.value = ''
+async function retryConnection() {
+  if (retrying.value) return
+  retrying.value = true
   try {
-    const normalized = normalizeApiBase(backend.draft.value)
-    if (normalized !== backend.base.value) {
-      const revokeOldSession = api.captureSessionRevocation()
-      connectionGeneration += 1
-      connectionTesting.value = false
-      session.clearSession() // Close SSE and abort *all* requests before changing the URL.
-      backend.setBase(normalized)
-      void revokeOldSession()
-      session.setupStatusReady.value = true
-    } else backend.draft.value = normalized
-    return true
-  } catch { backend.error.value = t('backend.invalidEndpoint'); return false }
-}
-
-async function testConnection() {
-  if (!applyBackend() || connectionTesting.value) return
-  const generation = ++connectionGeneration
-  connectionTesting.value = true
-  try {
-    const { response, payload } = await api.publicRequest('/api/health', { signal: AbortSignal.timeout(10000) })
-    if (!response.ok || payload?.status !== 'ok') throw new Error(t('backend.notApi'))
-    if (generation !== connectionGeneration) return
-    backend.remember()
     await session.loadSetupStatus()
-    if (generation === connectionGeneration) showNotice(t('backend.reachable'))
+    if (!session.setupStatusError.value && localAuthAvailable.value && !manualDisconnect.value) {
+      await session.connectLocally()
+    }
   } catch (error) {
-    if (generation === connectionGeneration) showError(error)
+    showError(error)
   } finally {
-    if (generation === connectionGeneration) connectionTesting.value = false
+    retrying.value = false
   }
-}
-
-async function loginToBackend() {
-  const key = session.managementKeyDraft.value
-  if (applyBackend()) {
-    const generation = connectionGeneration
-    const address = backend.base.value
-    session.managementKeyDraft.value = key
-    await session.login()
-    if (generation === connectionGeneration && address === backend.base.value && authenticated.value && sessionToken.value) backend.remember(address)
-  }
-}
-
-async function configureAndRemember() {
-  const generation = connectionGeneration
-  const address = backend.base.value
-  await session.configureManagementKey()
-  if (generation === connectionGeneration && address === backend.base.value && authenticated.value && sessionToken.value) backend.remember(address)
 }
 
 const {
-  managementKeyDraft, setupStatusReady, setupRequired, setupAllowedFromRequest,
-  setupKey, setupConfirmKey, setupSubmitting, setupError,
+  managementKeyDraft, setupStatusReady, setupStatusError, setupRequired, setupAllowedFromRequest,
+  managementKeyConfigured, environmentKeyConfigured, localAuthEnabled, localAuthAvailable,
+  localSessionPending, localSessionError, authenticationMode, manualDisconnect,
+  setupKey, setupSubmitting, setupError,
   configureManagementKey, refreshBase, disconnect,
 } = session
 const { activateRoute } = routing
@@ -251,7 +212,7 @@ function formatBytes(value: number | null | undefined) {
   return `${amount.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
 }
 
-const headerState = reactive({ navItems, brandIconSrc, brandIconTitle, activePage, subscriptions: subscriptions.subscriptions, authenticated, locale, loading, themePreference: theme.preference })
+const headerState = reactive({ navItems, brandIconSrc, brandIconTitle, activePage, subscriptions: subscriptions.subscriptions, authenticated, authenticationMode, locale, loading, themePreference: theme.preference })
 const headerActions = { navigate, refreshBase, disconnect, setTheme: theme.setPreference, openCorePanel: () => { showCorePanel.value = true } }
 const runtimeStripState = reactive({ status: runtime.status, currentProfile, activeRoutingId: routing.activeRoutingId, routes: routing.routes, busy: runtime.busy })
 const runtimeStripActions = { activateRoute, coreAction: runtime.coreAction }
@@ -266,8 +227,11 @@ const routingPageState = routing.routingPageState
 const routingPageActions = routing.routingPageActions
 const dnsPageState = dns.dnsPageState
 const dnsPageActions = dns.dnsPageActions
-const settingsPageState = settings.settingsPageState
-const settingsPageActions = settings.settingsPageActions
+const settingsPageState = Object.assign(settings.settingsPageState, {
+  managementKeyConfigured, environmentKeyConfigured, localAuthEnabled, localAuthAvailable,
+  setupAllowedFromRequest, setupKey, setupSubmitting, setupError,
+})
+const settingsPageActions = { ...settings.settingsPageActions, configureManagementKey: session.configureManagementKey }
 const profileCoreTypeMappings = computed(() => settings.settings.value.coreTypes || [])
 const templatesPageState = templates.templatesPageState
 const templatesPageActions = templates.templatesPageActions
@@ -304,11 +268,16 @@ const modalBindings = {
   export: { state: exportModalState, actions: exportModalActions },
 }
 const sessionScreenState = reactive({
-  setupStatusReady, setupRequired, setupAllowedFromRequest, setupKey, setupConfirmKey, setupSubmitting, setupError, managementKeyDraft,
-  backendDraft: backend.draft, backendError: backend.error, backendHistory: backend.history, connectionTesting,
+  setupStatusReady, setupRequired, setupAllowedFromRequest, managementKeyConfigured, environmentKeyConfigured,
+  setupStatusError,
+  localAuthEnabled, localAuthAvailable, localSessionPending, localSessionError,
+  authenticationMode, manualDisconnect, setupKey, setupSubmitting, setupError, managementKeyDraft,
+  healthCheckPending: session.healthCheckPending, healthCheckState: session.healthCheckState,
+  healthCheckMessage: session.healthCheckMessage,
+  currentService: computed(() => window.location.origin), retrying,
 })
-const sessionScreenActions = { applyBackend, testConnection, loginToBackend, configureManagementKey: configureAndRemember, forgetBackendAddress: backend.forget }
-const shellReady = computed(() => setupStatusReady.value && !setupRequired.value)
+const sessionScreenActions = { retryConnection, login: session.login, testHealth: session.testHealth, connectLocally: session.connectLocally, configureManagementKey: session.configureManagementKey }
+const shellReady = computed(() => setupStatusReady.value && (!setupRequired.value || authenticated.value))
 useGlobalShortcuts({
   activePage, contextMenu, nodes: nodes.contextActions,
   confirmationOpen: () => Boolean(activeConfirmation.value),
@@ -347,9 +316,12 @@ watch(locale, (value) => {
 }, { immediate: true })
 
 onMounted(async () => {
-  // Cross-origin and local-network permission requests require an explicit action.
-  if (!backend.isSameOrigin()) { setupStatusReady.value = true; return }
   await session.loadSetupStatus()
+  if (setupStatusError.value) return
+  if (localAuthAvailable.value) {
+    if (!manualDisconnect.value) await session.connectLocally()
+    return
+  }
   if (setupRequired.value || !sessionToken.value) return
   authenticated.value = true
   try {

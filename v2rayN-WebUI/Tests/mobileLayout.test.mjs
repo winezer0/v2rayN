@@ -102,7 +102,7 @@ test('mobile forms use one column and scrolling tabs keep touch targets without 
   assert.match(css, /@media \(max-width: 760px\)[\s\S]*\.form-grid\.two-col, \.form-grid\.three-col \{ grid-template-columns: minmax\(0, 1fr\)/)
   assert.match(css, /--control-height-touch: 44px/)
   assert.match(css, /:root \{ --control-height: var\(--control-height-touch\)/)
-  assert.match(css, /\.settings-sniffing-row \{ grid-template-columns: minmax\(0, 1fr\)/)
+  assert.match(css, /\.settings-page \.inbound-options,[\s\S]*?flex-wrap: wrap/)
   assert.match(css, /\.section-tabs \{[^}]*overflow-x: auto/)
   assert.match(css, /\.section-tabs button \{ min-height: var\(--control-height\); padding: 0 var\(--space-4\)/)
 })
@@ -143,7 +143,7 @@ test('settings, DNS and templates share a save bar with one click/submit path an
   const [settings, dns, templates, bar, css] = await Promise.all([
     source('Components/Pages/SettingsPage.vue'), source('Components/Pages/DnsPage.vue'), source('Components/Pages/TemplatesPage.vue'), source('Components/SaveBar.vue'), source('style.css'),
   ])
-  assert.match(settings, /<SaveBar sticky[^>]*@save="actions\.saveAllSettings"/)
+  assert.match(settings, /<SaveBar[^>]*sticky[^>]*@save="actions\.saveAllSettings"/)
   assert.match(dns, /<SaveBar[^>]*@save="actions\.saveSimpleDns"/)
   assert.match(dns, /<SaveBar[^>]*@save="saveProfile\(activeDnsProfile\)"/)
   assert.match(dns, /await actions\.saveDnsProfile\(profile\)/)
