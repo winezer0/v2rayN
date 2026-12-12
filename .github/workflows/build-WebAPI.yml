@@ -41,6 +41,28 @@ permissions:
   contents: read
 
 jobs:
+  webui:
+    name: Build shared WebUI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build WebUI
+        run: |
+          npm ci --prefix v2rayN-WebUI
+          npm run build --prefix v2rayN-WebUI
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v2rayN-WebUI-dist
+          path: v2rayN-WebUI/dist
+          if-no-files-found: error
+
   macos:
     name: macOS WebAPI and ServiceLib tests
     runs-on: macos-latest
@@ -136,7 +158,7 @@ jobs:
 
   windows:
     name: Windows WebAPI build and runtime smoke
-    needs: identity
+    needs: [identity, webui]
     runs-on: windows-latest
     env:
       TUNIT_MAX_PARALLEL_TESTS: 1
@@ -152,12 +174,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: v2rayN-WebUI-dist
+          path: v2rayN-WebUI/dist
       - name: Restore WebAPI
         shell: pwsh
         run: dotnet restore v2rayN/v2rayN.WebAPI/v2rayN.WebAPI.csproj
@@ -186,6 +209,7 @@ jobs:
             --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:SkipWebUiBuild=true `
             -p:WebVersion=$env:WEB_VERSION `
             -p:WebCommit=$env:WEB_COMMIT `
             -p:WebBuildDate=$env:WEB_BUILD_DATE `
@@ -322,7 +346,7 @@ jobs:
   # build, first startup, health endpoint and graceful shutdown on native ARM64 Windows.
   windows-arm64:
     name: Windows ARM64 WebAPI build and runtime smoke
-    needs: identity
+    needs: [identity, webui]
     runs-on: windows-11-arm
     env:
       TUNIT_MAX_PARALLEL_TESTS: 1
@@ -338,12 +362,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: v2rayN-WebUI-dist
+          path: v2rayN-WebUI/dist
       - name: Restore WebAPI
         shell: pwsh
         run: dotnet restore v2rayN/v2rayN.WebAPI/v2rayN.WebAPI.csproj
@@ -372,6 +397,7 @@ jobs:
             --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:SkipWebUiBuild=true `
             -p:WebVersion=$env:WEB_VERSION `
             -p:WebCommit=$env:WEB_COMMIT `
             -p:WebBuildDate=$env:WEB_BUILD_DATE `
@@ -443,7 +469,7 @@ jobs:
 
   native:
     name: Native API build (${{ matrix.rid }})
-    needs: identity
+    needs: [identity, webui]
     strategy:
       fail-fast: false
       matrix:
@@ -461,6 +487,7 @@ jobs:
       V2RAYN_WEB_REPOSITORY: ${{ github.repository }}
       V2RAYN_WEB_COMMIT: ${{ inputs.source_sha || github.sha }}
       V2RAYN_WEB_BUILD_DATE: ${{ needs.identity.outputs.build_date }}
+      V2RAYN_SKIP_WEBUI_BUILD: 'true'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -469,9 +496,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v8
         with:
-          node-version: '22'
+          name: v2rayN-WebUI-dist
+          path: v2rayN-WebUI/dist
       - name: Publish native API
         run: V2RAYN_REFRESH_CORE_BUNDLE=true V2RAYN_CORE_BUNDLE_CACHE=false bash v2rayN/v2rayN.WebAPI/Scripts/publish-native.sh "$RID"
       - name: Verify native executable
