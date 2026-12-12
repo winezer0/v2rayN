@@ -26,7 +26,8 @@ test('mobile navigation exposes common destinations and keeps every other destin
   assert.match(css, /\.main-nav \{ position: fixed;[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/)
   assert.match(css, /\.app-shell:has\(\.main-nav\)[^}]*safe-area-inset-bottom/)
   assert.match(css, /--mobile-nav-height: 64px/)
-  assert.match(css, /\.settings-global-footer \{ bottom: calc\(var\(--mobile-nav-height\) \+ env\(safe-area-inset-bottom\)\)/)
+  assert.match(css, /@media \(max-width: 760px\)[\s\S]*?\.save-bar \{ position: static; bottom: auto;/)
+  assert.doesNotMatch(css, /settings-global-footer/)
 })
 
 test('runtime retains all operations while mobile promotes the applicable primary operation', async () => {
@@ -149,7 +150,8 @@ test('settings, DNS and templates share a save bar with one click/submit path an
   const [settings, dns, templates, bar, css] = await Promise.all([
     source('Components/Pages/SettingsPage.vue'), source('Components/Pages/DnsPage.vue'), source('Components/Pages/TemplatesPage.vue'), source('Components/SaveBar.vue'), source('style.css'),
   ])
-  assert.match(settings, /<SaveBar[^>]*sticky[^>]*@save="actions\.saveAllSettings"/)
+  assert.match(settings, /<SaveBar v-if="activeTab !== 'security'" :label="t\('settings\.saveAll'\)"[^>]*@save="actions\.saveAllSettings"/)
+  assert.doesNotMatch(bar, /sticky\??:/)
   assert.match(dns, /<SaveBar[^>]*@save="actions\.saveSimpleDns"/)
   assert.match(dns, /<SaveBar[^>]*@save="saveProfile\(activeDnsProfile\)"/)
   assert.match(dns, /await actions\.saveDnsProfile\(profile\)/)

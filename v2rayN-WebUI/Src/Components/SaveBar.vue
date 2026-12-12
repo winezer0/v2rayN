@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import UiButton from './UI/UiButton.vue'
-withDefaults(defineProps<{ label?: string; busy?: boolean; disabled?: boolean; sticky?: boolean; submit?: boolean; dirty?: boolean }>(), { label: '', busy: false, disabled: false, sticky: false, submit: false })
+withDefaults(defineProps<{ label?: string; busy?: boolean; disabled?: boolean; submit?: boolean; dirty?: boolean }>(), { label: '', busy: false, disabled: false, submit: false })
 const emit = defineEmits<{ save: [] }>()
 const { t } = useI18n()
 </script>
 
 <template>
-  <footer class="footer-actions settings-footer save-bar" :class="{ 'settings-global-footer': sticky }">
+  <footer class="footer-actions settings-footer save-bar">
     <span v-if="dirty !== undefined" class="draft-status" :class="{ dirty }" role="status">{{ t(busy ? 'polish.saving' : dirty ? 'polish.unsaved' : 'polish.saved') }}</span>
     <slot />
     <UiButton class="primary" :type="submit ? 'submit' : 'button'" :disabled="busy || disabled" :aria-busy="busy" @click="emit('save')">{{ label || t('common.save') }}</UiButton>

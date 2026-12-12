@@ -10,6 +10,25 @@ if (output) await mkdir(output, { recursive: true })
 const ids = ['nodes', 'subscriptions', 'routing', 'dns', 'settings', 'templates', 'maintenance', 'logs']
 const metrics = []
 let requestsChecked = 0
+
+async function assertSaveBarDoesNotCoverControls(page, selector, message) {
+  const overlaps = await page.locator('.workspace .page').evaluate((root, barSelector) => {
+    const bar = root.querySelector(barSelector)
+    if (!bar) return [{ issue: `Missing save bar: ${barSelector}` }]
+    const barRect = bar.getBoundingClientRect()
+    return [...root.querySelectorAll('input:not([type="hidden"]), select, textarea, .check-inline, h1, h2, h3, .section-heading')]
+      .filter(element => !bar.contains(element))
+      .map(element => {
+        const rect = element.getBoundingClientRect()
+        const overlap = Math.max(0, Math.min(rect.bottom, barRect.bottom) - Math.max(rect.top, barRect.top))
+        const label = element.labels ? [...element.labels].map(item => item.textContent.trim()).join(' ') : element.textContent.trim()
+        return { label: label.slice(0, 48), overlap }
+      })
+      .filter(item => item.overlap > 1)
+  }, selector)
+  assert.deepEqual(overlaps, [], message)
+}
+
 try {
   for (const width of [360, 390, 430, 502, 760, 1280, 1440, 1920]) {
     for (const locale of ['zh-CN', 'en-US']) {
@@ -63,6 +82,10 @@ try {
       for (const id of ids) {
         await navigate(id)
         assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width, width), `${locale} ${width} ${id}: page overflow`)
+        if (['dns', 'settings', 'templates'].includes(id)) {
+          await page.evaluate(() => scrollTo(0, 0))
+          await assertSaveBarDoesNotCoverControls(page, '.save-bar', `${locale} ${width} ${id}: save bar does not cover page content`)
+        }
         if (width <= 760) {
           for (const columns of await page.locator('.workspace .form-grid').evaluateAll(items => items.map(el => getComputedStyle(el).gridTemplateColumns))) assert.equal(columns.split(' ').length, 1, 'form fields remain single-column')
           if (['dns', 'templates', 'maintenance'].includes(id)) {
@@ -170,6 +193,10 @@ try {
           for (let i = 1; i < await tabs.count(); i++) {
             await tabs.nth(i).click()
             assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width, width))
+            if (width <= 760 && id === 'maintenance' && i === 1) {
+              await page.evaluate(() => scrollTo(0, 0))
+              await assertSaveBarDoesNotCoverControls(page, '.mobile-webdav-actions .save-bar', `${locale} ${width}: WebDAV save bar does not cover its form controls`)
+            }
             await screenshot(`${id}-tab-${i}`)
           }
         }

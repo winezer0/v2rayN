@@ -358,7 +358,7 @@ const tabs = [
       </div>
     </section>
 
-    <SaveBar v-if="activeTab !== 'security'" sticky :label="t('settings.saveAll')" :busy="state.saving || Boolean(status.writes)" :disabled="Boolean(ssPasswordError || mixedError || localAuthError)" :dirty="dirty" @save="actions.saveAllSettings" />
+    <SaveBar v-if="activeTab !== 'security'" :label="t('settings.saveAll')" :busy="state.saving || Boolean(status.writes)" :disabled="Boolean(ssPasswordError || mixedError || localAuthError)" :dirty="dirty" @save="actions.saveAllSettings" />
     <InboundShareDialog v-if="shareKind" :kind="shareKind" :actions="actions" @close="shareKind = null" />
   </section>
 </template>
