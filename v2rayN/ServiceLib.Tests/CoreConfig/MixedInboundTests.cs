@@ -24,11 +24,15 @@ public class MixedInboundTests
         var config = CoreConfigTestFactory.CreateConfig(core);
         config.Inbound[0].LocalPort = 33880;
         config.Inbound[0].AllowLANConn = false;
+        // These fixtures validate mixed listener behavior by connecting to local echo servers.
+        // Keep that path explicitly enabled now that local-address access is protected by default.
+        config.Inbound[0].AllowLocalAccess = true;
         config.Inbound[0].SniffingEnabled = false;
         config.Inbound[0].LocalMixedAuthentication = new() { Enabled = !auth, User = "qa-user", Password = "qa-password" };
         config.Inbound[0].AdditionalMixedInbound = new()
         {
             Enabled = true, Port = 33890, AllowLANConn = true,
+            AllowLocalAccess = true,
             UdpEnabled = udp, AuthenticationEnabled = auth, User = "qa-user", Password = "qa-password",
         };
         CoreConfigTestFactory.BindAppManagerConfig(config);
@@ -76,7 +80,8 @@ public class MixedInboundTests
                 await (listeners[0]!["users"]?.AsArray().Count ?? 0).Should().BeEqualTo(auth ? 0 : 1);
                 await (listeners[1]!["users"]?.AsArray().Count ?? 0).Should().BeEqualTo(auth ? 1 : 0);
                 await json["route"]!["rules"]!.AsArray().Any(rule => rule?["action"]?.ToString() == "reject"
-                    && rule?["inbound"]?.AsArray().Any(tag => tag?.ToString() == "socks3") == true).Should().BeEqualTo(!udp);
+                    && rule?["inbound"]?.AsArray().Any(tag => tag?.ToString() == "socks3") == true
+                    && rule?["network"]?.AsArray().Any(network => network?.ToString() == "udp") == true).Should().BeEqualTo(!udp);
             }
         }
         if (!string.IsNullOrEmpty(export))

@@ -101,4 +101,65 @@ public class CoreConfigSingboxShadowsocksInboundTests : CoreConfigSingboxService
 
         await inboundRule.inbound.Should().Contain(InboundRouteTagHelper.ShadowsocksTag);
     }
+
+    [Test]
+    public async Task ManagedLocalAddressProtectionResolvesThenRejectsOnlyClosedInbound()
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        config.Inbound[0].AllowLocalAccess = false;
+        config.Inbound[0].AdditionalMixedInbound = new AdditionalMixedInboundItem
+        {
+            Enabled = true,
+            Port = 2082,
+            AllowLANConn = true,
+            AllowLocalAccess = true,
+            RoutingTag = "socks3",
+        };
+        config.Inbound[0].ShadowsocksInbound = new ShadowsocksInboundItem
+        {
+            Enabled = true,
+            Port = 8390,
+            AllowLANConn = true,
+            AllowLocalAccess = false,
+            Method = "aes-256-gcm",
+            Password = "test-password",
+        };
+        var node = CoreConfigTestFactory.CreateVmessNode(ECoreType.sing_box);
+        var generated = GenerateConfig(CoreConfigTestFactory.CreateContext(config, node, ECoreType.sing_box));
+        var resolveRule = generated.route.rules[0];
+        var rejectRule = generated.route.rules[1];
+
+        await resolveRule.action.Should().BeEqualTo("resolve");
+        await resolveRule.inbound.Should().BeEquivalentTo([nameof(EInboundProtocol.socks)]);
+        await rejectRule.action.Should().BeEqualTo("reject");
+        await rejectRule.inbound.Should().BeEquivalentTo([nameof(EInboundProtocol.socks)]);
+        await rejectRule.ip_cidr.Should().Contain("127.0.0.0/8");
+        await rejectRule.ip_cidr.Should().Contain("::1/128");
+        await generated.route.rules.Any(rule => rule.inbound?.Contains("socks3") == true && rule.ip_cidr?.Contains("127.0.0.0/8") == true).Should().BeFalse();
+        await generated.route.rules.Any(rule => rule.inbound?.Contains(InboundRouteTagHelper.ShadowsocksTag) == true
+            && rule.action == "reject" && rule.ip_cidr?.Contains("127.0.0.0/8") == true).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task ProtectionIsInsertedAheadOfRulesFromTheFullConfigTemplate()
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        config.Inbound[0].AllowLocalAccess = false;
+        var node = CoreConfigTestFactory.CreateVmessNode(ECoreType.sing_box);
+        var context = CoreConfigTestFactory.CreateContext(config, node, ECoreType.sing_box) with
+        {
+            FullConfigTemplate = new FullConfigTemplateItem
+            {
+                Enabled = true,
+                Config = """{"inbounds":[{"tag":"socks"}],"outbounds":[],"route":{"rules":[{"action":"route","outbound":"direct"}]}}""",
+            },
+        };
+
+        var generated = GenerateConfig(context);
+        await generated.route.rules[0].action.Should().BeEqualTo("resolve");
+        await generated.route.rules[1].action.Should().BeEqualTo("reject");
+        await generated.route.rules[2].outbound.Should().BeEqualTo(Global.DirectTag);
+    }
 }

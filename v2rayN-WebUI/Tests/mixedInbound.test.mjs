@@ -15,10 +15,11 @@ test('generated credentials fit both SOCKS5 and HTTP authentication and sharing'
 })
 
 test('extra mixed settings have an explicit port, independent switches and write-only credentials', () => {
-  const body = buildInboundSettingsBody({ localPort: 2080, allowLANConn: false, secondLocalPortEnabled: true, newPort4LAN: true, user: 'old', pass: 'old-secret', mixedMigrationChoices: [],
-    additionalMixed: { enabled: true, port: '2081', allowLANConn: true, udpEnabled: false, authenticationEnabled: true, user: 'admin', password: '', passwordConfigured: true } })
+  const body = buildInboundSettingsBody({ localPort: 2080, allowLANConn: false, allowLocalAccess: true, secondLocalPortEnabled: true, newPort4LAN: true, user: 'old', pass: 'old-secret', mixedMigrationChoices: [],
+    additionalMixed: { enabled: true, port: '2081', allowLANConn: true, allowLocalAccess: false, udpEnabled: false, authenticationEnabled: true, user: 'admin', password: '', passwordConfigured: true } })
   assert.equal(body.allowLANConn, false)
-  assert.deepEqual(body.additionalMixed, { enabled: true, port: 2081, allowLANConn: true, udpEnabled: false, authenticationEnabled: true, user: 'admin', password: null, clearPassword: false })
+  assert.equal(body.allowLocalAccess, true)
+  assert.deepEqual(body.additionalMixed, { enabled: true, port: 2081, allowLANConn: true, allowLocalAccess: false, udpEnabled: false, authenticationEnabled: true, user: 'admin', password: null, clearPassword: false })
   for (const key of ['secondLocalPortEnabled', 'newPort4LAN', 'user', 'pass', 'mixedMigrationChoices']) assert.equal(key in body, false)
 })
 

@@ -643,6 +643,7 @@
     "destOverride": "流量探测类型",
     "routeOnly": "仅限路由 (routeOnly)",
     "allowLan": "允许来自局域网的连接",
+    "allowLocalAccess": "允许访问本机",
     "newLanPort": "为局域网开启新的端口",
     "shadowsocksInbound": "额外 Shadowsocks 入站",
     "shadowsocksCoreUnsupported": "当前内核或完整配置类型不支持此 SS 入站设置，请切换到受支持的配置或关闭 SS 入站。",

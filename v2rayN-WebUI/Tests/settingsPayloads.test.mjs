@@ -13,10 +13,12 @@ test('inbound payload keeps Shadowsocks secrets write-only and preserves an expl
     localPort: '10808',
     destOverride: ['http'],
     allowLANConn: false,
+    allowLocalAccess: true,
     shadowsocks: {
       enabled: true,
       port: '',
       allowLANConn: true,
+      allowLocalAccess: false,
       udpEnabled: true,
       method: 'aes-256-gcm',
       password: '',
@@ -27,10 +29,12 @@ test('inbound payload keeps Shadowsocks secrets write-only and preserves an expl
 
   assert.equal(body.localPort, 10808)
   assert.equal(body.allowLANConn, false)
+  assert.equal(body.allowLocalAccess, true)
   assert.deepEqual(body.shadowsocks, {
     enabled: true,
     port: null,
     allowLANConn: true,
+    allowLocalAccess: false,
     udpEnabled: true,
     method: 'aes-256-gcm',
     password: null,
@@ -41,11 +45,12 @@ test('inbound payload keeps Shadowsocks secrets write-only and preserves an expl
 test('inbound payload sends new passwords and explicit clear requests', () => {
   const replaced = buildInboundSettingsBody({
     localPort: 10808,
-    shadowsocks: { enabled: true, port: '8389', allowLANConn: true, udpEnabled: false, method: 'chacha20-ietf-poly1305', password: 'new secret' },
+    shadowsocks: { enabled: true, port: '8389', allowLANConn: true, allowLocalAccess: true, udpEnabled: false, method: 'chacha20-ietf-poly1305', password: 'new secret' },
   })
   assert.equal(replaced.shadowsocks.password, 'new secret')
   assert.equal(replaced.shadowsocks.port, 8389)
   assert.equal(replaced.shadowsocks.allowLANConn, true)
+  assert.equal(replaced.shadowsocks.allowLocalAccess, true)
 
   const cleared = buildInboundSettingsBody({
     localPort: 10808,

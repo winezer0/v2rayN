@@ -638,6 +638,7 @@
     "destOverride": "Sniffing type",
     "routeOnly": "Route Only",
     "allowLan": "Allow connections from the LAN",
+    "allowLocalAccess": "Allow access to this device",
     "newLanPort": "New Port for LAN",
     "shadowsocksInbound": "Additional Shadowsocks inbound",
     "shadowsocksCoreUnsupported": "The current Core or full configuration type cannot apply these SS inbound settings. Select a supported configuration or disable the SS inbound.",

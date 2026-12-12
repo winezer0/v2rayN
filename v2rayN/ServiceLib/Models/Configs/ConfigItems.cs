@@ -30,6 +30,7 @@ public class InItem
     public List<string>? DestOverride { get; set; } = ["http", "tls"];
     public bool RouteOnly { get; set; }
     public bool AllowLANConn { get; set; }
+    public bool AllowLocalAccess { get; set; }
     public bool NewPort4LAN { get; set; }
     public string User { get; set; }
     public string Pass { get; set; }
@@ -52,6 +53,7 @@ public class AdditionalMixedInboundItem
     public bool Enabled { get; set; }
     public int Port { get; set; }
     public bool AllowLANConn { get; set; }
+    public bool AllowLocalAccess { get; set; }
     public bool UdpEnabled { get; set; } = true;
     public bool AuthenticationEnabled { get; set; } = true;
     public string User { get; set; } = string.Empty;
@@ -65,6 +67,7 @@ public class ShadowsocksInboundItem
     public bool Enabled { get; set; }
     public int Port { get; set; }
     public bool AllowLANConn { get; set; }
+    public bool AllowLocalAccess { get; set; }
     public bool UdpEnabled { get; set; } = true;
     public string Method { get; set; } = "chacha20-ietf-poly1305";
     public string Password { get; set; } = string.Empty;

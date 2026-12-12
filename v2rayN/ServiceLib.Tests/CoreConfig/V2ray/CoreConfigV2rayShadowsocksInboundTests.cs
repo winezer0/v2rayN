@@ -77,6 +77,89 @@ public class CoreConfigV2rayShadowsocksInboundTests : CoreConfigV2rayServiceTest
         await inboundRule.inboundTag.Should().Contain(InboundRouteTagHelper.ShadowsocksTag);
     }
 
+    [Test]
+    public async Task ManagedLocalAddressProtectionIsFirstAndIndependentOfLanAndInboundSwitches()
+    {
+        var config = CreateEnabledInbound(
+            allowLan: true,
+            newLanPort: true,
+            shadowsocksAllowLan: false,
+            udpEnabled: true);
+        config.Inbound[0].AllowLocalAccess = false;
+        config.Inbound[0].AdditionalMixedInbound = new AdditionalMixedInboundItem
+        {
+            Enabled = true,
+            Port = 2082,
+            AllowLANConn = true,
+            AllowLocalAccess = true,
+            RoutingTag = "socks3",
+        };
+        config.Inbound[0].ShadowsocksInbound.AllowLocalAccess = false;
+
+        var generated = await GenerateConfig(config);
+        var protectionRules = generated.routing.rules
+            .Where(rule => rule.outboundTag == Global.BlockTag)
+            .ToArray();
+        var protectedTags = protectionRules
+            .SelectMany(rule => rule.inboundTag ?? [])
+            .Distinct()
+            .ToArray();
+
+        await protectedTags.Should().BeEquivalentTo([nameof(EInboundProtocol.socks), InboundRouteTagHelper.ShadowsocksTag]);
+        await generated.routing.rules[0].outboundTag.Should().BeEqualTo(Global.BlockTag);
+        await generated.routing.domainStrategy.Should().BeEqualTo(Global.IPOnDemand);
+        var socksRule = protectionRules.Single(rule => rule.inboundTag?.Contains(nameof(EInboundProtocol.socks)) == true);
+        await socksRule.ip.Should().Contain("127.0.0.0/8");
+        await socksRule.ip.Should().Contain("::1/128");
+        await socksRule.ip!.All(cidr => cidr.EndsWith("/8", StringComparison.Ordinal) || cidr.EndsWith("/32", StringComparison.Ordinal)
+            || cidr.EndsWith("/128", StringComparison.Ordinal)).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task ProtectionIsInsertedAheadOfRulesFromTheFullConfigTemplate()
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
+        config.Inbound[0].AllowLocalAccess = false;
+        config.TunModeItem.EnableTun = false;
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var node = CoreConfigTestFactory.CreateVmessNode(ECoreType.Xray);
+        var context = CoreConfigTestFactory.CreateContext(config, node, ECoreType.Xray) with
+        {
+            FullConfigTemplate = new FullConfigTemplateItem
+            {
+                Enabled = true,
+                Config = """{"inbounds":[{"tag":"socks"}],"outbounds":[],"routing":{"rules":[{"type":"field","inboundTag":["socks"],"outboundTag":"direct"}]}}""",
+            },
+        };
+
+        var generated = GenerateConfig(context);
+        await generated.routing.rules[0].outboundTag.Should().BeEqualTo(Global.BlockTag);
+        await generated.routing.rules[1].outboundTag.Should().BeEqualTo(Global.DirectTag);
+        await generated.routing.domainStrategy.Should().BeEqualTo(Global.IPOnDemand);
+        await generated.outbounds.Any(outbound => outbound.tag == Global.BlockTag && outbound.protocol == "blackhole").Should().BeTrue();
+    }
+
+    [Test]
+    public async Task ProtectedInboundRejectsXrayScriptRouting()
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
+        config.Inbound[0].AllowLocalAccess = false;
+        config.TunModeItem.EnableTun = false;
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var node = CoreConfigTestFactory.CreateVmessNode(ECoreType.Xray);
+        var context = CoreConfigTestFactory.CreateContext(config, node, ECoreType.Xray) with
+        {
+            FullConfigTemplate = new FullConfigTemplateItem
+            {
+                Enabled = true,
+                Config = """{"inbounds":[{"tag":"socks"}],"outbounds":[],"routing":{"script":"return 'direct'"}}""",
+            },
+        };
+
+        var result = new CoreConfigV2rayService(context).GenerateClientConfigContent();
+        await result.Success.Should().BeFalse();
+    }
+
     private static Config CreateEnabledInbound(
         bool allowLan,
         bool newLanPort,

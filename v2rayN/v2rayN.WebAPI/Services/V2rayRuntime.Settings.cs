@@ -48,14 +48,16 @@ public sealed partial class V2rayRuntime
                     shadowsocks.Method,
                     !string.IsNullOrEmpty(shadowsocks.Password),
                     Global.SsInboundMethods.Where(method =>
-                        ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.IsPasswordValid(method, shadowsocks.Password)).ToArray()),
+                        ServiceLib.Services.CoreConfig.ShadowsocksInboundSupport.IsPasswordValid(method, shadowsocks.Password)).ToArray(),
+                    shadowsocks.AllowLocalAccess),
                 ToAdditionalMixedView(inbound.AdditionalMixedInbound ?? new()),
                 MixedInboundConfiguration.NeedsChoice(inbound)
                     ? new[] { "local-secondary", "lan" }.Select(id => new MixedInboundMigrationChoiceView(
                         id, ToAdditionalMixedView(MixedInboundConfiguration.LegacyChoice(inbound, id)))).ToArray()
                     : [],
                 new(inbound.LocalMixedAuthentication.Enabled, inbound.LocalMixedAuthentication.User,
-                    !string.IsNullOrEmpty(inbound.LocalMixedAuthentication.Password))),
+                    !string.IsNullOrEmpty(inbound.LocalMixedAuthentication.Password)),
+                inbound.AllowLocalAccess),
             new CoreSettingsView(
                 Config.CoreBasicItem.LogEnabled,
                 Config.CoreBasicItem.Loglevel,
@@ -1412,6 +1414,7 @@ public sealed partial class V2rayRuntime
         target.DestOverride = destOverride.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         target.RouteOnly = input.RouteOnly;
         target.AllowLANConn = input.AllowLANConn && !(input.AdditionalMixed is null && input.NewPort4LAN);
+        target.AllowLocalAccess = input.AllowLocalAccess ?? target.AllowLocalAccess;
         target.NewPort4LAN = false;
         target.User = string.Empty;
         target.Pass = string.Empty;
@@ -1421,6 +1424,7 @@ public sealed partial class V2rayRuntime
             targetShadowsocks.Enabled = shadowsocks.Enabled;
             targetShadowsocks.Port = shadowsocks.Port ?? 0;
             targetShadowsocks.AllowLANConn = shadowsocks.AllowLANConn;
+            targetShadowsocks.AllowLocalAccess = shadowsocks.AllowLocalAccess ?? targetShadowsocks.AllowLocalAccess;
             targetShadowsocks.UdpEnabled = shadowsocks.UdpEnabled;
             if (!string.IsNullOrWhiteSpace(shadowsocks.Method))
             {
@@ -1597,7 +1601,7 @@ public sealed partial class V2rayRuntime
 
     private static AdditionalMixedInboundSettingsView ToAdditionalMixedView(AdditionalMixedInboundItem item) =>
         new(item.Enabled, item.Port, item.AllowLANConn, item.UdpEnabled,
-            item.AuthenticationEnabled, item.User, !string.IsNullOrEmpty(item.Password));
+            item.AuthenticationEnabled, item.User, !string.IsNullOrEmpty(item.Password), item.AllowLocalAccess);
 
     internal static MixedInboundAuthenticationItem ResolveLocalAuthentication(InboundSettingsInput input, InItem current)
     {
@@ -1628,6 +1632,7 @@ public sealed partial class V2rayRuntime
         item.Enabled = extra.Enabled;
         item.Port = extra.Port ?? 0;
         item.AllowLANConn = extra.AllowLANConn;
+        item.AllowLocalAccess = extra.AllowLocalAccess ?? item.AllowLocalAccess;
         item.UdpEnabled = extra.UdpEnabled;
         item.AuthenticationEnabled = extra.AuthenticationEnabled;
         item.User = extra.User?.Trim() ?? "";

@@ -9,7 +9,8 @@ public partial class CoreConfigSingboxService
 
         var coreConfigContent = ApplyCustomOutboundReplace();
 
-        return ApplyFullConfigTemplate(coreConfigContent);
+        var finalConfig = ApplyFullConfigTemplate(coreConfigContent);
+        return LocalAccessProtectionService.ApplySingbox(finalConfig, _config.Inbound.First());
     }
 
     private string ApplyCustomOutboundReplace()
