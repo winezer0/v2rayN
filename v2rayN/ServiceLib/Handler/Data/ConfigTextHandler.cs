@@ -385,6 +385,8 @@ public static class ConfigTextHandler
 
     public static async Task MigrateConfigText()
     {
+        // These deprecated fields are read only to migrate existing user configurations.
+#pragma warning disable CS0618
         if (Config?.ConstItem != null)
         {
             Config.GuiItem ??= new GUIItem();
@@ -409,6 +411,7 @@ public static class ConfigTextHandler
 
             await SaveConfig();
         }
+#pragma warning restore CS0618
     }
 
     #endregion Migrate

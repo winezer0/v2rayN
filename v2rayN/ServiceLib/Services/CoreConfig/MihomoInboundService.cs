@@ -6,7 +6,7 @@ namespace ServiceLib.Services.CoreConfig;
 public static class MihomoInboundService
 {
     private static readonly string[] ManagedNames =
-        ["v2rayn-local", "v2rayn-local-secondary", "v2rayn-lan", "v2rayn-mixed", "v2rayn-shadowsocks"];
+        ["v2rayn-local", "v2rayn-local-secondary", "v2rayn-lan", "v2rayn-mixed", "v2rayn-shadowsocks", "v2rayn-vmess"];
 
     public static void Apply(YamlMappingNode content, InItem inbound)
     {
@@ -53,6 +53,33 @@ public static class MihomoInboundService
                 { "password", ss.Password },
                 { "udp", ss.UdpEnabled ? "true" : "false" },
             }, ss.Port);
+        }
+        if (inbound.VmessInbound is { Enabled: true } vmess)
+        {
+            if (!VmessInboundSupport.Supports(ECoreType.mihomo)
+                || vmess.Port is <= 0 or > 65535
+                || !VmessInboundSupport.IsValidClientId(vmess.ClientId))
+            {
+                throw new InvalidOperationException("Invalid managed VMess inbound settings.");
+            }
+            var users = new YamlSequenceNode
+            {
+                new YamlMappingNode
+                {
+                    { "username", "v2rayN" },
+                    { "uuid", vmess.ClientId },
+                    { "alterId", "0" },
+                },
+            };
+            Add(new YamlMappingNode
+            {
+                { "name", "v2rayn-vmess" },
+                { "type", "vmess" },
+                { "listen", vmess.AllowLANConn ? "0.0.0.0" : Global.Loopback },
+                { "port", vmess.Port.ToString() },
+                { "users", users },
+                { "udp", "true" },
+            }, vmess.Port);
         }
         content.Children[key] = listeners;
 

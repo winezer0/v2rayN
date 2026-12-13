@@ -28,6 +28,7 @@ public sealed partial class V2rayRuntime
         var inbound = Config.Inbound[0];
         MixedInboundConfiguration.Migrate(inbound);
         var shadowsocks = inbound.ShadowsocksInbound ??= new();
+        var vmess = inbound.VmessInbound ??= new();
         return Task.FromResult(new WebSettingsView(
             new InboundSettingsView(
                 inbound.LocalPort,
@@ -57,7 +58,9 @@ public sealed partial class V2rayRuntime
                     : [],
                 new(inbound.LocalMixedAuthentication.Enabled, inbound.LocalMixedAuthentication.User,
                     !string.IsNullOrEmpty(inbound.LocalMixedAuthentication.Password)),
-                inbound.AllowLocalAccess),
+                inbound.AllowLocalAccess,
+                new VmessInboundSettingsView(vmess.Enabled, vmess.Port, vmess.AllowLANConn,
+                    ServiceLib.Services.CoreConfig.VmessInboundSupport.IsValidClientId(vmess.ClientId), vmess.AllowLocalAccess)),
             new CoreSettingsView(
                 Config.CoreBasicItem.LogEnabled,
                 Config.CoreBasicItem.Loglevel,
@@ -1439,6 +1442,18 @@ public sealed partial class V2rayRuntime
                 targetShadowsocks.Password = string.Empty;
             }
         }
+        if (input.Vmess is { } vmess)
+        {
+            var targetVmess = target.VmessInbound ??= new();
+            targetVmess.Enabled = vmess.Enabled;
+            targetVmess.Port = vmess.Port ?? 0;
+            targetVmess.AllowLANConn = vmess.AllowLANConn;
+            targetVmess.AllowLocalAccess = vmess.AllowLocalAccess ?? targetVmess.AllowLocalAccess;
+            if (targetVmess.Enabled && !ServiceLib.Services.CoreConfig.VmessInboundSupport.IsValidClientId(targetVmess.ClientId))
+            {
+                targetVmess.ClientId = Guid.NewGuid().ToString("D");
+            }
+        }
     }
 
     internal static OperationView? ValidateInboundSettingsInput(InboundSettingsInput input, InItem currentInbound)
@@ -1475,6 +1490,18 @@ public sealed partial class V2rayRuntime
                 return OperationView.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired);
         }
 
+        var shadowsocksFailure = ValidateShadowsocksInboundSettings(input, currentInbound, additional);
+        if (shadowsocksFailure is not null)
+        {
+            return shadowsocksFailure;
+        }
+
+        return ValidateVmessInboundSettings(input, currentInbound, additional);
+    }
+
+    private static OperationView? ValidateShadowsocksInboundSettings(
+        InboundSettingsInput input, InItem currentInbound, AdditionalMixedInboundItem additional)
+    {
         var shadowsocks = input.Shadowsocks;
         if (shadowsocks is null && currentInbound.ShadowsocksInbound is { Enabled: true } existing)
         {
@@ -1486,7 +1513,6 @@ public sealed partial class V2rayRuntime
         {
             return null;
         }
-
         if (shadowsocks.Port is int port && port is <= 0 or > 65535)
         {
             return OperationView.Fail("inbound_shadowsocks_port_invalid", ApiMessageKeys.SettingsInvalidPort);
@@ -1516,26 +1542,71 @@ public sealed partial class V2rayRuntime
         {
             return OperationView.Fail("inbound_shadowsocks_password_invalid", ApiMessageKeys.SettingsInvalidShadowsocksPassword);
         }
-        if (IsShadowsocksPortConflicting(input, additional, shadowsocksPort))
+        if (IsPortConflictingWithOtherManagedInbounds(input, currentInbound, additional, shadowsocksPort, includeShadowsocks: false))
         {
             return OperationView.Fail("inbound_shadowsocks_port_conflict", ApiMessageKeys.SettingsInboundPortConflict);
         }
-
         return null;
     }
 
-    private static bool IsShadowsocksPortConflicting(InboundSettingsInput input, AdditionalMixedInboundItem additional, int port)
+    private static OperationView? ValidateVmessInboundSettings(
+        InboundSettingsInput input, InItem currentInbound, AdditionalMixedInboundItem additional)
     {
-        var localPort = input.LocalPort;
-        var reservedPorts = new HashSet<int>
+        var vmess = input.Vmess;
+        if (vmess is null && currentInbound.VmessInbound is { Enabled: true } existing)
         {
-            localPort,
-            localPort + (int)EInboundProtocol.pac,
-            localPort + (int)EInboundProtocol.api,
-            localPort + (int)EInboundProtocol.api2,
+            vmess = new VmessInboundSettingsInput(existing.Enabled, existing.Port, existing.AllowLANConn,
+                existing.AllowLocalAccess);
+        }
+        if (vmess is null)
+        {
+            return null;
+        }
+        if (vmess.Port is int port && port is <= 0 or > 65535)
+        {
+            return OperationView.Fail("inbound_vmess_port_invalid", ApiMessageKeys.SettingsInvalidPort);
+        }
+        if (!vmess.Enabled)
+        {
+            return null;
+        }
+        if (vmess.Port is not int vmessPort)
+        {
+            return OperationView.Fail("inbound_vmess_port_required", ApiMessageKeys.SettingsVmessPortRequired);
+        }
+        if (IsPortConflictingWithOtherManagedInbounds(input, currentInbound, additional, vmessPort, includeVmess: false))
+        {
+            return OperationView.Fail("inbound_vmess_port_conflict", ApiMessageKeys.SettingsInboundPortConflict);
+        }
+        return null;
+    }
+
+    private static bool IsPortConflictingWithOtherManagedInbounds(
+        InboundSettingsInput input, InItem currentInbound, AdditionalMixedInboundItem additional, int port,
+        bool includeShadowsocks = true, bool includeVmess = true)
+    {
+        var reservedLocalPorts = new HashSet<int>
+        {
+            input.LocalPort,
+            input.LocalPort + (int)EInboundProtocol.pac,
+            input.LocalPort + (int)EInboundProtocol.api,
+            input.LocalPort + (int)EInboundProtocol.api2,
         };
-        if (additional.Enabled) reservedPorts.Add(additional.Port);
-        return reservedPorts.Contains(port);
+        if (reservedLocalPorts.Contains(port) || additional.Enabled && additional.Port == port)
+        {
+            return true;
+        }
+
+        var shadowsocksEnabled = input.Shadowsocks?.Enabled ?? currentInbound.ShadowsocksInbound?.Enabled == true;
+        var shadowsocksPort = input.Shadowsocks?.Port ?? currentInbound.ShadowsocksInbound?.Port;
+        if (includeShadowsocks && shadowsocksEnabled && shadowsocksPort == port)
+        {
+            return true;
+        }
+
+        var vmessEnabled = input.Vmess?.Enabled ?? currentInbound.VmessInbound?.Enabled == true;
+        var vmessPort = input.Vmess?.Port ?? currentInbound.VmessInbound?.Port;
+        return includeVmess && vmessEnabled && vmessPort == port;
     }
 
     internal static string[] NormalizeDestOverride(bool willEnableSniffing, IEnumerable<string>? destOverride)

@@ -38,6 +38,7 @@ public partial class CoreConfigSingboxService
                 }
 
                 AddShadowsocksInbound(inboundConf);
+                AddVmessInbound(inboundConf);
             }
 
             if (context.IsTunEnabled)
@@ -96,6 +97,28 @@ public partial class CoreConfigSingboxService
             method = shadowsocks.Method,
             password = shadowsocks.Password,
             network = shadowsocks.UdpEnabled ? null : "tcp",
+        });
+    }
+
+    private void AddVmessInbound(InItem inboundConf)
+    {
+        var vmess = inboundConf.VmessInbound;
+        if (vmess?.Enabled != true)
+        {
+            return;
+        }
+        if (vmess.Port is <= 0 or > 65535 || !VmessInboundSupport.IsValidClientId(vmess.ClientId))
+        {
+            throw new InvalidOperationException("Invalid managed VMess inbound settings.");
+        }
+
+        _coreConfig.inbounds.Add(new Inbound4Sbox
+        {
+            type = InboundRouteTagHelper.VmessTag,
+            tag = InboundRouteTagHelper.VmessTag,
+            listen = vmess.AllowLANConn ? "0.0.0.0" : Global.Loopback,
+            listen_port = vmess.Port,
+            users = [new() { name = "v2rayN", uuid = vmess.ClientId, alterId = 0 }],
         });
     }
 

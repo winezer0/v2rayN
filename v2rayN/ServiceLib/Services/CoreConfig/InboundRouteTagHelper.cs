@@ -3,8 +3,9 @@ namespace ServiceLib.Services.CoreConfig;
 public static class InboundRouteTagHelper
 {
     public const string ShadowsocksTag = "shadowsocks";
+    public const string VmessTag = "vmess";
 
-    public static List<string>? ExpandForShadowsocks(IEnumerable<string>? inboundTags, InItem inbound)
+    public static List<string>? ExpandForManagedInbounds(IEnumerable<string>? inboundTags, InItem inbound)
     {
         if (inboundTags is null)
         {
@@ -17,22 +18,32 @@ public static class InboundRouteTagHelper
             return null;
         }
 
+        var additional = MixedInboundConfiguration.Get(inbound);
         var shadowsocks = inbound.ShadowsocksInbound;
-        if (shadowsocks is not { Enabled: true })
+        AddForSocksRoute(shadowsocks?.Enabled == true, shadowsocks?.AllowLANConn == true,
+            ShadowsocksTag, additional, expanded);
+        var vmess = inbound.VmessInbound;
+        AddForSocksRoute(vmess?.Enabled == true, vmess?.AllowLANConn == true,
+            VmessTag, additional, expanded);
+
+        return expanded;
+    }
+
+    private static void AddForSocksRoute(bool enabled, bool allowLan, string tag,
+        AdditionalMixedInboundItem? additional, List<string> expanded)
+    {
+        if (!enabled)
         {
-            return expanded;
+            return;
         }
 
-        var additional = MixedInboundConfiguration.Get(inbound);
-        var equivalentSocksTag = additional is { Enabled: true, AllowLANConn: true } && shadowsocks.AllowLANConn
+        var equivalentSocksTag = additional is { Enabled: true, AllowLANConn: true } && allowLan
             ? additional.RoutingTag
             : nameof(EInboundProtocol.socks);
         if (expanded.Contains(equivalentSocksTag, StringComparer.OrdinalIgnoreCase)
-            && !expanded.Contains(ShadowsocksTag, StringComparer.OrdinalIgnoreCase))
+            && !expanded.Contains(tag, StringComparer.OrdinalIgnoreCase))
         {
-            expanded.Add(ShadowsocksTag);
+            expanded.Add(tag);
         }
-
-        return expanded;
     }
 }

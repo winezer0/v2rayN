@@ -5,10 +5,10 @@ import type { UiActions } from '../types'
 import type { ApiError } from '../../Composables/types'
 import ShareDialog from './ShareDialog.vue'
 
-const props = defineProps<{ actions: UiActions; kind: 'shadowsocks' | 'local' | 'additional-mixed' }>()
+const props = defineProps<{ actions: UiActions; kind: 'shadowsocks' | 'vmess' | 'local' | 'additional-mixed' }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-const title = computed(() => t(props.kind === 'shadowsocks' ? 'settings.shadowsocksShareTitle' : props.kind === 'local' ? 'settings.localMixedShareTitle' : 'settings.additionalMixedShareTitle'))
+const title = computed(() => t(props.kind === 'shadowsocks' ? 'settings.shadowsocksShareTitle' : props.kind === 'vmess' ? 'settings.vmessShareTitle' : props.kind === 'local' ? 'settings.localMixedShareTitle' : 'settings.additionalMixedShareTitle'))
 const address = ref('')
 const remarks = ref('')
 const addresses = ref<{ interfaceName: string; address: string }[]>([])
@@ -63,7 +63,7 @@ async function fetchPublicIp() {
 </script>
 
 <template>
-  <ShareDialog :title="title" :url="url" :output-label="t('settings.shadowsocksShareLink')" :generate-label="t('settings.shadowsocksShareGenerate')" :busy="busy" :can-generate="Boolean(address.trim())" :error-message="errorMessage" @generate="generate" @close="emit('close')">
+  <ShareDialog :title="title" :url="url" :output-label="t('settings.inboundShareLink')" :generate-label="t('settings.inboundShareGenerate')" :busy="busy" :can-generate="Boolean(address.trim())" :error-message="errorMessage" @generate="generate" @close="emit('close')">
           <div class="form-grid">
             <small v-if="listenAddress">{{ t('settings.shadowsocksShareListener', { address: listenAddress, port }) }}</small>
             <label>{{ t('settings.shadowsocksShareAddress') }}

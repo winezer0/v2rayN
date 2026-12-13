@@ -400,7 +400,7 @@ public partial class CoreConfigSingboxService
             }
             if (item.InboundTag?.Count >= 0)
             {
-                rule.inbound = InboundRouteTagHelper.ExpandForShadowsocks(
+                rule.inbound = InboundRouteTagHelper.ExpandForManagedInbounds(
                     item.InboundTag,
                     _config.Inbound.First());
             }

@@ -156,6 +156,14 @@ public static class WebApiEndpoints
             var result = await runtime.CreateShadowsocksInboundShareAsync(input, cancellationToken);
             return Results.Json(result, statusCode: result.Success ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
         });
+        app.MapGet("/api/settings/inbound/vmess/share-options", async (V2rayRuntime runtime, CancellationToken cancellationToken) =>
+            ApiReplies.Ok(await runtime.GetVmessInboundShareOptionsAsync(cancellationToken)));
+        app.MapPost("/api/settings/inbound/vmess/share", async (InboundShareInput input, V2rayRuntime runtime, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var result = await runtime.CreateVmessInboundShareAsync(input, cancellationToken);
+            return Results.Json(result, statusCode: result.Success ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
+        });
         app.MapGet("/api/settings/inbound/mixed/{kind}/share-options", async (string kind, V2rayRuntime runtime, CancellationToken cancellationToken) =>
             kind is "local" or "additional-mixed"
                 ? ApiReplies.Ok(await runtime.GetMixedInboundShareOptionsAsync(kind, cancellationToken))

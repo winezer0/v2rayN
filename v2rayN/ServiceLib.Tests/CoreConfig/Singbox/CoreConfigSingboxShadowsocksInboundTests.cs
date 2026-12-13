@@ -131,9 +131,9 @@ public class CoreConfigSingboxShadowsocksInboundTests : CoreConfigSingboxService
         var rejectRule = generated.route.rules[1];
 
         await resolveRule.action.Should().BeEqualTo("resolve");
-        await resolveRule.inbound.Should().BeEquivalentTo([nameof(EInboundProtocol.socks)]);
+        await (resolveRule.inbound ?? []).SequenceEqual([nameof(EInboundProtocol.socks)]).Should().BeTrue();
         await rejectRule.action.Should().BeEqualTo("reject");
-        await rejectRule.inbound.Should().BeEquivalentTo([nameof(EInboundProtocol.socks)]);
+        await (rejectRule.inbound ?? []).SequenceEqual([nameof(EInboundProtocol.socks)]).Should().BeTrue();
         await rejectRule.ip_cidr.Should().Contain("127.0.0.0/8");
         await rejectRule.ip_cidr.Should().Contain("::1/128");
         await generated.route.rules.Any(rule => rule.inbound?.Contains("socks3") == true && rule.ip_cidr?.Contains("127.0.0.0/8") == true).Should().BeFalse();

@@ -11,19 +11,23 @@ import InboundShareDialog from '../Modals/InboundShareDialog.vue'
 import { useDraftState } from '../../UI/useDraftState'
 import { generateShadowsocksKey, shadowsocksPasswordError } from '../../Composables/shadowsocksKey'
 import { additionalMixedError, localMixedError } from '../../Composables/mixedInbound'
+import { vmessInboundPortError } from '../../Composables/vmessInbound'
 
 const { t } = useI18n()
 const props = defineProps<UiProps>()
 const state = props.state
 const actions = props.actions
 const activeTab = ref('core')
-const shareKind = ref<'shadowsocks' | 'local' | 'additional-mixed' | null>(null)
+const shareKind = ref<'shadowsocks' | 'vmess' | 'local' | 'additional-mixed' | null>(null)
 const localAuthError = computed(() => localMixedError(state.inboundForm))
 const mixedError = computed(() => additionalMixedError(state.inboundForm, state.settings.inbound))
 const mixedListener = computed(() => state.runtimeStatus?.coreRunning ? state.runtimeStatus.listeners?.find((listener: any) => listener.name === 'additional-mixed' && listener.listening) : null)
 const ssPasswordError = computed(() => shadowsocksPasswordError(state.inboundForm.shadowsocks || {}, state.settings.inbound?.shadowsocks))
 const ssListener = computed(() => state.runtimeStatus?.coreRunning
   ? state.runtimeStatus.listeners?.find((listener: any) => listener.name === 'shadowsocks' && listener.listening) : null)
+const vmessListener = computed(() => state.runtimeStatus?.coreRunning
+  ? state.runtimeStatus.listeners?.find((listener: any) => listener.name === 'vmess' && listener.listening) : null)
+const vmessError = computed(() => vmessInboundPortError(state.inboundForm.vmess || {}))
 const ssMethods = computed(() => {
   const core = String(state.runtimeStatus?.coreType || '').toLowerCase()
   const capabilities = state.settings.options?.shadowsocksMethodsByCore || {}
@@ -151,6 +155,30 @@ const tabs = [
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.udpEnabled" />{{ t('settings.shadowsocksUdp') }}</label>
           </div>
           </fieldset>
+        </div>
+      </div>
+      <div class="form-section settings-subsection">
+        <div class="section-heading inbound-heading">
+          <h2>{{ t('settings.vmessInbound') }}</h2>
+          <button class="button compact" type="button" :disabled="dirty || !state.settings.inbound?.vmess?.enabled || !state.settings.inbound?.vmess?.clientIdConfigured" :title="dirty || !state.settings.inbound?.vmess?.clientIdConfigured ? t('settings.inboundShareSaveFirst') : t('settings.vmessShareTitle')" @click="shareKind = 'vmess'">{{ t('settings.shadowsocksShare') }}</button>
+        </div>
+        <div class="shadowsocks-form">
+          <div class="shadowsocks-options">
+            <label class="check-inline"><UiCheckbox v-model="state.inboundForm.vmess.enabled" />{{ t('settings.enableVmessInbound') }}</label>
+            <span aria-live="polite">{{ t('settings.vmessListenAddress', { address: state.inboundForm.vmess.allowLANConn ? '0.0.0.0' : '127.0.0.1' }) }}</span>
+            <span role="status">{{ vmessListener ? t('settings.vmessRunning', { core: state.runtimeStatus.coreType, address: vmessListener.listenAddress, port: vmessListener.port }) : t('settings.vmessNotRunning') }}</span>
+            <span role="status">{{ state.inboundForm.vmess.clientIdConfigured ? t('settings.vmessClientIdConfigured') : t('settings.vmessClientIdGeneratedOnSave') }}</span>
+          </div>
+          <fieldset class="inbound-fields" :disabled="!state.inboundForm.vmess.enabled">
+            <div class="form-grid three-col">
+              <label class="inbound-field"><span>{{ t('settings.vmessPort') }}</span><input v-model.number="state.inboundForm.vmess.port" type="number" min="1" max="65535" :aria-invalid="Boolean(vmessError)" /></label>
+            </div>
+            <div class="shadowsocks-options">
+              <label class="check-inline"><UiCheckbox v-model="state.inboundForm.vmess.allowLANConn" />{{ t('settings.allowLan') }}</label>
+              <label class="check-inline"><UiCheckbox v-model="state.inboundForm.vmess.allowLocalAccess" />{{ t('settings.allowLocalAccess') }}</label>
+            </div>
+          </fieldset>
+          <p v-if="vmessError" class="shadowsocks-password-error" role="alert">{{ t(vmessError) }}</p>
         </div>
       </div>
       <div class="form-section settings-subsection core-settings"><h2>{{ t('settings.core') }}</h2>
@@ -358,7 +386,7 @@ const tabs = [
       </div>
     </section>
 
-    <SaveBar v-if="activeTab !== 'security'" :label="t('settings.saveAll')" :busy="state.saving || Boolean(status.writes)" :disabled="Boolean(ssPasswordError || mixedError || localAuthError)" :dirty="dirty" @save="actions.saveAllSettings" />
+    <SaveBar v-if="activeTab !== 'security'" :label="t('settings.saveAll')" :busy="state.saving || Boolean(status.writes)" :disabled="Boolean(ssPasswordError || mixedError || localAuthError || vmessError)" :dirty="dirty" @save="actions.saveAllSettings" />
     <InboundShareDialog v-if="shareKind" :kind="shareKind" :actions="actions" @close="shareKind = null" />
   </section>
 </template>

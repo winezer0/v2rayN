@@ -17,6 +17,14 @@ public sealed partial class V2rayRuntime
                 inbound.AllowLANConn ? "0.0.0.0" : "127.0.0.1", inbound.Port, addresses));
         }, cancellationToken);
 
+    public Task<InboundShareOptionsView> GetVmessInboundShareOptionsAsync(CancellationToken cancellationToken = default) =>
+        _mutations.RunAsync(() =>
+        {
+            var inbound = Config.Inbound[0].VmessInbound;
+            return Task.FromResult(new InboundShareOptionsView(
+                inbound.AllowLANConn ? "0.0.0.0" : "127.0.0.1", inbound.Port, GetInboundShareAddresses()));
+        }, cancellationToken);
+
     public Task<ApiEnvelope<InboundShareView>> CreateShadowsocksInboundShareAsync(
         InboundShareInput input, CancellationToken cancellationToken = default) =>
         _mutations.RunAsync(() => Task.FromResult(CreateShadowsocksInboundShare(
@@ -45,27 +53,46 @@ public sealed partial class V2rayRuntime
         {
             return ApiEnvelope<InboundShareView>.Fail("inbound_shadowsocks_password_invalid", ApiMessageKeys.SettingsInvalidShadowsocksPassword);
         }
-        if (!TryNormalizeInboundShareAddress(input.Address, out var address))
-        {
-            return ApiEnvelope<InboundShareView>.Fail("inbound_share_invalid_address", "settings.shadowsocksShareInvalidAddress");
-        }
-        if (input.Remarks?.Length > 200)
-        {
-            return ApiEnvelope<InboundShareView>.Fail("inbound_share_invalid_remarks", ApiMessageKeys.CommonInvalidInput);
-        }
-
-        // Reuse the same SIP002 encoder as outbound node exports, without persisting a node.
+        // Reuse the same protocol formatter as outbound node exports, without persisting a node.
         var profile = new ProfileItem
         {
             ConfigType = EConfigType.Shadowsocks,
-            Address = address,
             Port = inbound.Port,
             Password = inbound.Password,
-            Remarks = string.IsNullOrWhiteSpace(input.Remarks) ? "Shadowsocks inbound" : input.Remarks.Trim(),
         };
         profile.SetProtocolExtra(profile.GetProtocolExtra() with { SsMethod = inbound.Method });
-        var url = ShadowsocksFmt.ToUri(profile)!;
-        return ApiEnvelope<InboundShareView>.Ok(new(url), ApiMessageKeys.CommonCompleted);
+        return CreateInboundShare(profile, input, "Shadowsocks inbound");
+    }
+
+    public Task<ApiEnvelope<InboundShareView>> CreateVmessInboundShareAsync(
+        InboundShareInput input, CancellationToken cancellationToken = default) =>
+        _mutations.RunAsync(() => Task.FromResult(CreateVmessInboundShare(Config.Inbound[0].VmessInbound, input)), cancellationToken);
+
+    internal static ApiEnvelope<InboundShareView> CreateVmessInboundShare(VmessInboundItem inbound, InboundShareInput input)
+    {
+        if (!inbound.Enabled)
+        {
+            return ApiEnvelope<InboundShareView>.Fail("inbound_vmess_disabled", "settings.vmessShareUnavailable");
+        }
+        if (inbound.Port is < 1 or > 65535)
+        {
+            return ApiEnvelope<InboundShareView>.Fail("inbound_invalid_port", ApiMessageKeys.SettingsInvalidPort);
+        }
+        if (!ServiceLib.Services.CoreConfig.VmessInboundSupport.IsValidClientId(inbound.ClientId))
+        {
+            return ApiEnvelope<InboundShareView>.Fail("inbound_vmess_client_id_invalid", ApiMessageKeys.SettingsVmessClientIdInvalid);
+        }
+
+        var profile = new ProfileItem
+        {
+            ConfigType = EConfigType.VMess,
+            Port = inbound.Port,
+            Password = inbound.ClientId,
+            Network = nameof(ETransport.raw),
+        };
+        profile.SetProtocolExtra(profile.GetProtocolExtra() with { AlterId = "0", VmessSecurity = string.Empty });
+        profile.SetTransportExtra(profile.GetTransportExtra() with { RawHeaderType = string.Empty });
+        return CreateInboundShare(profile, input, "VMess inbound");
     }
 
     private static InboundShareAddressView[] GetInboundShareAddresses() =>
@@ -161,16 +188,32 @@ public sealed partial class V2rayRuntime
     {
         if (port is < 1 or > 65535)
             return ApiEnvelope<InboundShareView>.Fail("inbound_invalid_port", ApiMessageKeys.SettingsInvalidPort);
-        if (!TryNormalizeInboundShareAddress(input.Address, out var address))
-            return ApiEnvelope<InboundShareView>.Fail("inbound_share_invalid_address", "settings.shadowsocksShareInvalidAddress");
-        if (input.Remarks?.Length > 200 || user.Contains(':'))
+        if (user.Contains(':'))
             return ApiEnvelope<InboundShareView>.Fail("inbound_share_invalid_input", ApiMessageKeys.CommonInvalidInput);
-        var url = SocksFmt.ToUri(new ProfileItem
+        return CreateInboundShare(new ProfileItem
         {
-            ConfigType = EConfigType.SOCKS, Address = address, Port = port, Username = user, Password = password,
-            Remarks = string.IsNullOrWhiteSpace(input.Remarks) ? "SOCKS5 inbound" : input.Remarks.Trim(),
-        })!;
-        return ApiEnvelope<InboundShareView>.Ok(new(url), ApiMessageKeys.CommonCompleted);
+            ConfigType = EConfigType.SOCKS, Port = port, Username = user, Password = password,
+        }, input, "SOCKS5 inbound");
+    }
+
+    private static ApiEnvelope<InboundShareView> CreateInboundShare(
+        ProfileItem profile, InboundShareInput input, string defaultRemarks)
+    {
+        if (!TryNormalizeInboundShareAddress(input.Address, out var address))
+        {
+            return ApiEnvelope<InboundShareView>.Fail("inbound_share_invalid_address", "settings.shadowsocksShareInvalidAddress");
+        }
+        if (input.Remarks?.Length > 200)
+        {
+            return ApiEnvelope<InboundShareView>.Fail("inbound_share_invalid_remarks", ApiMessageKeys.CommonInvalidInput);
+        }
+
+        profile.Address = address;
+        profile.Remarks = string.IsNullOrWhiteSpace(input.Remarks) ? defaultRemarks : input.Remarks.Trim();
+        var url = FmtHandler.GetShareUri(profile);
+        return string.IsNullOrEmpty(url)
+            ? ApiEnvelope<InboundShareView>.Fail("inbound_share_generation_failed", ApiMessageKeys.CommonInvalidInput)
+            : ApiEnvelope<InboundShareView>.Ok(new(url), ApiMessageKeys.CommonCompleted);
     }
 
     private static bool TryNormalizeInboundShareAddress(string? value, out string address)

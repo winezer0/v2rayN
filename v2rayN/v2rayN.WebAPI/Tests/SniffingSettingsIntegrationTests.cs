@@ -188,7 +188,6 @@ public class SniffingSettingsIntegrationTests
         GuiItem = new GUIItem { EnableStatistics = false, DisplayRealTimeSpeed = false, EnableLog = false },
         MsgUIItem = new MsgUIItem(),
         UiItem = new UIItem { CurrentLanguage = "en", CurrentFontFamily = "sans", MainColumnItem = [], WindowSizeItem = [] },
-        ConstItem = new ConstItem(),
         SpeedTestItem = new SpeedTestItem
         {
             SpeedPingTestUrl = Global.SpeedPingTestUrls.First(),

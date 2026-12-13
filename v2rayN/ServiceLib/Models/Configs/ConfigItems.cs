@@ -39,6 +39,7 @@ public class InItem
     public AdditionalMixedInboundItem? AdditionalMixedInbound { get; set; }
     public MixedInboundAuthenticationItem LocalMixedAuthentication { get; set; } = new();
     public ShadowsocksInboundItem ShadowsocksInbound { get; set; } = new();
+    public VmessInboundItem VmessInbound { get; set; } = new();
 }
 
 public class MixedInboundAuthenticationItem
@@ -72,6 +73,15 @@ public class ShadowsocksInboundItem
     public bool UdpEnabled { get; set; } = true;
     public string Method { get; set; } = "chacha20-ietf-poly1305";
     public string Password { get; set; } = string.Empty;
+}
+
+public class VmessInboundItem
+{
+    public bool Enabled { get; set; }
+    public int Port { get; set; }
+    public bool AllowLANConn { get; set; }
+    public bool AllowLocalAccess { get; set; }
+    public string ClientId { get; set; } = string.Empty;
 }
 
 public class KcpItem

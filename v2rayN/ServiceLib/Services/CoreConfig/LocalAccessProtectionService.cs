@@ -27,6 +27,11 @@ public static class LocalAccessProtectionService
             result.Add(new(InboundRouteTagHelper.ShadowsocksTag, "v2rayn-shadowsocks", shadowsocks.AllowLocalAccess));
         }
 
+        if (inbound.VmessInbound is { Enabled: true } vmess)
+        {
+            result.Add(new(InboundRouteTagHelper.VmessTag, "v2rayn-vmess", vmess.AllowLocalAccess));
+        }
+
         return result;
     }
 

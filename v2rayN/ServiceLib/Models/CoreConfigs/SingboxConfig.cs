@@ -124,8 +124,11 @@ public class Inbound4Sbox
 
 public class User4Sbox
 {
-    public string username { get; set; }
-    public string password { get; set; }
+    public string? username { get; set; }
+    public string? password { get; set; }
+    public string? name { get; set; }
+    public string? uuid { get; set; }
+    public int? alterId { get; set; }
 }
 
 public class Outbound4Sbox : BaseServer4Sbox

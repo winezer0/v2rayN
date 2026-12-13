@@ -70,6 +70,7 @@ export function buildInboundSettingsBody(inbound: Record<string, unknown>): Reco
     : null
   const localAuth = (inbound.localAuthentication || {}) as Record<string, unknown>
   const extra = (inbound.additionalMixed || {}) as Record<string, unknown>
+  const vmess = (inbound.vmess || {}) as Record<string, unknown>
   const { secondLocalPortEnabled: _second, newPort4LAN: _lan, user: _user, pass: _pass,
     mixedMigrationChoices: _choices, additionalMixed: _extra, localAuthentication: _localAuth, ...base } = inbound
   return {
@@ -97,6 +98,12 @@ export function buildInboundSettingsBody(inbound: Record<string, unknown>): Reco
       method: shadowsocks.method || '',
       password,
       clearPassword: Boolean(shadowsocks.clearPassword),
+    },
+    vmess: {
+      enabled: Boolean(vmess.enabled),
+      port: nullableNumber(vmess.port),
+      allowLANConn: Boolean(vmess.allowLANConn),
+      allowLocalAccess: Boolean(vmess.allowLocalAccess),
     },
   }
 }

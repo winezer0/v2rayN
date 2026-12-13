@@ -105,7 +105,10 @@ public class CoreConfigV2rayShadowsocksInboundTests : CoreConfigV2rayServiceTest
             .Distinct()
             .ToArray();
 
-        await protectedTags.Should().BeEquivalentTo([nameof(EInboundProtocol.socks), InboundRouteTagHelper.ShadowsocksTag]);
+        var expectedProtectedTags = new[] { nameof(EInboundProtocol.socks), InboundRouteTagHelper.ShadowsocksTag };
+        await protectedTags.OrderBy(tag => tag, StringComparer.Ordinal)
+            .SequenceEqual(expectedProtectedTags.OrderBy(tag => tag, StringComparer.Ordinal))
+            .Should().BeTrue();
         await generated.routing.rules[0].outboundTag.Should().BeEqualTo(Global.BlockTag);
         await generated.routing.domainStrategy.Should().BeEqualTo(Global.IPOnDemand);
         var socksRule = protectionRules.Single(rule => rule.inboundTag?.Contains(nameof(EInboundProtocol.socks)) == true);

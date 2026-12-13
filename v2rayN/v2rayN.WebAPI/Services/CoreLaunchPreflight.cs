@@ -57,7 +57,8 @@ internal static class CoreLaunchPreflight
                     return new(profile, built, OperationView.Fail("inbound_mixed_port_invalid", ApiMessageKeys.SettingsMixedPortRequired));
                 if (new[] { 0, (int)EInboundProtocol.pac, (int)EInboundProtocol.api, (int)EInboundProtocol.api2 }
                         .Any(offset => inbound.LocalPort + offset == extra.Port)
-                    || inbound.ShadowsocksInbound is { Enabled: true } ssConflict && ssConflict.Port == extra.Port)
+                    || inbound.ShadowsocksInbound is { Enabled: true } ssConflict && ssConflict.Port == extra.Port
+                    || inbound.VmessInbound is { Enabled: true } vmessConflict && vmessConflict.Port == extra.Port)
                     return new(profile, built, OperationView.Fail("inbound_mixed_port_conflict", ApiMessageKeys.SettingsInboundPortConflict));
                 if (!MixedInboundConfiguration.ValidCredentials(extra.User, extra.Password))
                     return new(profile, built, OperationView.Fail("inbound_mixed_credentials_required", ApiMessageKeys.SettingsMixedCredentialsRequired));
@@ -78,6 +79,33 @@ internal static class CoreLaunchPreflight
         {
             return new CoreLaunchPreflightResult(profile, built,
                 OperationView.Fail("inbound_shadowsocks_password_invalid", ApiMessageKeys.SettingsInvalidShadowsocksPassword));
+        }
+
+        if (inboundContext.AppConfig.Inbound?.FirstOrDefault()?.VmessInbound is { Enabled: true } vmess)
+        {
+            if (inboundContext.Node.ConfigType == EConfigType.Custom && inboundContext.RunCoreType != ECoreType.mihomo
+                || !VmessInboundSupport.Supports(inboundContext.RunCoreType))
+            {
+                return new(profile, built, OperationView.Fail("inbound_vmess_unsupported", ApiMessageKeys.SettingsVmessCoreUnsupported,
+                    new { coreType = inboundContext.RunCoreType.ToString() }));
+            }
+            if (vmess.Port is <= 0 or > 65535)
+            {
+                return new(profile, built, OperationView.Fail("inbound_vmess_port_invalid", ApiMessageKeys.SettingsInvalidPort));
+            }
+            if (!VmessInboundSupport.IsValidClientId(vmess.ClientId))
+            {
+                return new(profile, built, OperationView.Fail("inbound_vmess_client_id_invalid", ApiMessageKeys.SettingsVmessClientIdInvalid));
+            }
+            var localPort = inboundContext.AppConfig.Inbound?.FirstOrDefault()?.LocalPort ?? 0;
+            var localPortConflict = new[] { 0, (int)EInboundProtocol.pac, (int)EInboundProtocol.api, (int)EInboundProtocol.api2 }
+                .Any(offset => localPort + offset == vmess.Port);
+            if (localPortConflict
+                || inboundContext.AppConfig.Inbound?.FirstOrDefault()?.AdditionalMixedInbound is { Enabled: true } extraConflict && extraConflict.Port == vmess.Port
+                || inboundContext.AppConfig.Inbound?.FirstOrDefault()?.ShadowsocksInbound is { Enabled: true } ssConflict && ssConflict.Port == vmess.Port)
+            {
+                return new(profile, built, OperationView.Fail("inbound_vmess_port_conflict", ApiMessageKeys.SettingsInboundPortConflict));
+            }
         }
 
         var requiredCoreTypes = new[]

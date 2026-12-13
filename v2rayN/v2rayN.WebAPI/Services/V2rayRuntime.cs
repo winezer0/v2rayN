@@ -1303,6 +1303,7 @@ public sealed partial class V2rayRuntime(
         }
         ServiceLib.Services.CoreConfig.MixedInboundConfiguration.Migrate(config.Inbound[0]);
         config.Inbound[0].ShadowsocksInbound ??= new();
+        config.Inbound[0].VmessInbound ??= new();
     }
 
     private RuntimeListenerSnapshot[] GetConfiguredListenerSnapshots()
@@ -1335,6 +1336,11 @@ public sealed partial class V2rayRuntime(
                 shadowsocksProtocols,
                 shadowsocksAddress,
                 shadowsocks.Port));
+        }
+        if (inbound.VmessInbound is { Enabled: true, Port: > 0 and <= 65535 } vmess)
+        {
+            listeners.Add(new RuntimeListenerSnapshot(
+                "vmess", ["vmess"], vmess.AllowLANConn ? "0.0.0.0" : "127.0.0.1", vmess.Port));
         }
         return listeners.ToArray();
     }

@@ -14,7 +14,10 @@ public class Config
 
     public CheckUpdateItem CheckUpdateItem { get; set; }
     public ClashUIItem ClashUIItem { get; set; }
+    // Kept so older configuration files can still be deserialized and migrated.
+#pragma warning disable CS0618
     public ConstItem ConstItem { get; set; }
+#pragma warning restore CS0618
     public CoreBasicItem CoreBasicItem { get; set; }
     public Fragment4RayItem? Fragment4RayItem { get; set; }
     public GrpcItem GrpcItem { get; set; }

@@ -96,8 +96,9 @@ An unset extra mixed port initially defaults to the base port plus one. Existing
 unchanged when the base port changes; collisions still require an explicit correction.
 Each listener has a Share button using the shared address picker, link output and QR dialog.
 Mixed listeners export SOCKS5 links only. The authenticated, non-cacheable share endpoints
-`POST /api/settings/inbound/mixed/{kind}/share` (`local` or `additional-mixed`) and
-`POST /api/settings/inbound/shadowsocks/share` generate links from saved settings on demand.
+`POST /api/settings/inbound/mixed/{kind}/share` (`local` or `additional-mixed`),
+`POST /api/settings/inbound/shadowsocks/share`, and
+`POST /api/settings/inbound/vmess/share` generate links from saved settings on demand.
 Their corresponding `GET .../share-options` endpoints list backend interface addresses;
 The `POST /api/settings/inbound/public-ip` endpoint retrieves the server public IPv4 address.
 clients behind NAT, containers or WSL may need a manually entered reachable address.

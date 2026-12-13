@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppHeader from './Components/AppHeader.vue'
 import AppShell from './Components/Shell/AppShell.vue'
@@ -12,14 +12,6 @@ import { useGlobalShortcuts } from './UI/useGlobalShortcuts'
 import { useUiRequests, provideUiRequests } from './UI/useUiRequests'
 import CoreStatus from './Components/CoreStatus.vue'
 import ToastViewport from './Components/ToastViewport.vue'
-import DnsPage from './Components/Pages/DnsPage.vue'
-import LogsPage from './Components/Pages/LogsPage.vue'
-import MaintenancePage from './Components/Pages/MaintenancePage.vue'
-import NodesPage from './Components/Pages/NodesPage.vue'
-import RoutingPage from './Components/Pages/RoutingPage.vue'
-import SettingsPage from './Components/Pages/SettingsPage.vue'
-import SubscriptionsPage from './Components/Pages/SubscriptionsPage.vue'
-import TemplatesPage from './Components/Pages/TemplatesPage.vue'
 import { useApi } from './Composables/useApi'
 import { useDns } from './Composables/useDns'
 import { useEvents } from './Composables/useEvents'
@@ -36,6 +28,15 @@ import { useTheme } from './Composables/useTheme'
 import { readStoredValue, writeStoredValue } from './Composables/browserStorage'
 import type { Dict } from './Composables/types'
 import { clearLegacyBackendStorage, sessionStorageKey } from './Composables/apiEndpoint'
+
+const DnsPage = defineAsyncComponent(() => import('./Components/Pages/DnsPage.vue'))
+const LogsPage = defineAsyncComponent(() => import('./Components/Pages/LogsPage.vue'))
+const MaintenancePage = defineAsyncComponent(() => import('./Components/Pages/MaintenancePage.vue'))
+const NodesPage = defineAsyncComponent(() => import('./Components/Pages/NodesPage.vue'))
+const RoutingPage = defineAsyncComponent(() => import('./Components/Pages/RoutingPage.vue'))
+const SettingsPage = defineAsyncComponent(() => import('./Components/Pages/SettingsPage.vue'))
+const SubscriptionsPage = defineAsyncComponent(() => import('./Components/Pages/SubscriptionsPage.vue'))
+const TemplatesPage = defineAsyncComponent(() => import('./Components/Pages/TemplatesPage.vue'))
 
 const { t, locale } = useI18n()
 const theme = useTheme()

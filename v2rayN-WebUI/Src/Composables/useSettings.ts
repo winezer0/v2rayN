@@ -5,6 +5,7 @@ import { buildApplicationSettingsBody, buildCoreSettingsBody, buildInboundSettin
 import { saveSettingsAndReload } from './settingsSaveFlow.ts'
 import { shadowsocksPasswordError } from './shadowsocksKey'
 import { additionalMixedError, localMixedError, initialAdditionalMixedPort } from './mixedInbound'
+import { vmessInboundPortError } from './vmessInbound'
 
 export function useSettings(options: ApiServices & {
   t: Translate
@@ -36,6 +37,7 @@ export function useSettings(options: ApiServices & {
     }))
     const inb = settings.value.inbound || {}
     const shadowsocks = inb.shadowsocks || {}
+    const vmess = inb.vmess || {}
     inboundForm.value = {
       ...inb,
       allowLocalAccess: Boolean(inb.allowLocalAccess),
@@ -50,6 +52,14 @@ export function useSettings(options: ApiServices & {
         port: shadowsocks.port > 0 ? shadowsocks.port : null,
         password: '',
         clearPassword: false,
+      },
+      vmess: {
+        ...vmess,
+        enabled: Boolean(vmess.enabled),
+        clientIdConfigured: Boolean(vmess.clientIdConfigured),
+        allowLANConn: Boolean(vmess.allowLANConn),
+        allowLocalAccess: Boolean(vmess.allowLocalAccess),
+        port: vmess.port > 0 ? vmess.port : null,
       },
     }
     const core = settings.value.core || {}
@@ -140,7 +150,7 @@ export function useSettings(options: ApiServices & {
   }
 
   function inboundSharePath(kind: string) {
-    return kind === 'shadowsocks' ? '/api/settings/inbound/shadowsocks'
+    return kind === 'shadowsocks' || kind === 'vmess' ? '/api/settings/inbound/' + kind
       : '/api/settings/inbound/mixed/' + kind
   }
 
@@ -164,6 +174,7 @@ export function useSettings(options: ApiServices & {
   function validateInbounds() {
     const error = localMixedError(inboundForm.value) || additionalMixedError(inboundForm.value, settings.value.inbound)
       || shadowsocksPasswordError(inboundForm.value.shadowsocks || {}, settings.value.inbound?.shadowsocks)
+      || vmessInboundPortError(inboundForm.value.vmess || {})
     if (error) throw new Error(options.t(error))
   }
 

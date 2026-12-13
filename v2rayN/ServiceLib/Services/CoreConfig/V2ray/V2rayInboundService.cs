@@ -36,6 +36,7 @@ public partial class CoreConfigV2rayService
                 }
 
                 AddShadowsocksInbound(inboundConf);
+                AddVmessInbound(inboundConf);
             }
 
             if (context.IsTunEnabled)
@@ -150,6 +151,30 @@ public partial class CoreConfigV2rayService
             method = shadowsocks.Method,
             password = shadowsocks.Password,
             network = shadowsocks.UdpEnabled ? "tcp,udp" : "tcp",
+        };
+        _coreConfig.inbounds.Add(inbound);
+    }
+
+    private void AddVmessInbound(InItem inboundConf)
+    {
+        var vmess = inboundConf.VmessInbound;
+        if (vmess?.Enabled != true)
+        {
+            return;
+        }
+        if (vmess.Port is <= 0 or > 65535 || !VmessInboundSupport.IsValidClientId(vmess.ClientId))
+        {
+            throw new InvalidOperationException("Invalid managed VMess inbound settings.");
+        }
+
+        var inbound = BuildInbound(inboundConf, EInboundProtocol.socks, true);
+        inbound.tag = InboundRouteTagHelper.VmessTag;
+        inbound.port = vmess.Port;
+        inbound.listen = vmess.AllowLANConn ? "0.0.0.0" : Global.Loopback;
+        inbound.protocol = InboundRouteTagHelper.VmessTag;
+        inbound.settings = new Inboundsettings4Ray
+        {
+            users = [new() { id = vmess.ClientId, level = 0 }],
         };
         _coreConfig.inbounds.Add(inbound);
     }

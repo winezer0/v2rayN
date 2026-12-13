@@ -87,6 +87,8 @@ public class Inboundsettings4Ray
 
     public List<AccountsItem4Ray>? accounts { get; set; }
 
+    public List<VmessUser4Ray>? users { get; set; }
+
     public string? name { get; set; }
 
     public int? MTU { get; set; }
@@ -102,6 +104,13 @@ public class Inboundsettings4Ray
     public bool? autoSystemDnsToGateway { get; set; }
 
     public List<string>? autoSystemWfpBlockLeak { get; set; }
+}
+
+public class VmessUser4Ray
+{
+    public string id { get; set; }
+    public int? level { get; set; }
+    public string? email { get; set; }
 }
 
 public class Sniffing4Ray

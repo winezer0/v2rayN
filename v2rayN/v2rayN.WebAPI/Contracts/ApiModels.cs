@@ -120,6 +120,19 @@ public sealed record ShadowsocksInboundSettingsInput(
     bool AllowLANConn = false,
     bool? AllowLocalAccess = null);
 
+public sealed record VmessInboundSettingsView(
+    bool Enabled,
+    int Port,
+    bool AllowLANConn,
+    bool ClientIdConfigured,
+    bool AllowLocalAccess = false);
+
+public sealed record VmessInboundSettingsInput(
+    bool Enabled,
+    int? Port,
+    bool AllowLANConn = false,
+    bool? AllowLocalAccess = null);
+
 public sealed record InboundSettingsView(
     int LocalPort,
     bool SecondLocalPortEnabled,
@@ -135,7 +148,8 @@ public sealed record InboundSettingsView(
     AdditionalMixedInboundSettingsView? AdditionalMixed = null,
     IReadOnlyList<MixedInboundMigrationChoiceView>? MixedMigrationChoices = null,
     MixedInboundAuthenticationSettingsView? LocalAuthentication = null,
-    bool AllowLocalAccess = false);
+    bool AllowLocalAccess = false,
+    VmessInboundSettingsView? Vmess = null);
 
 public sealed record MixedInboundAuthenticationSettingsView(bool Enabled, string User, bool PasswordConfigured);
 
@@ -249,7 +263,8 @@ public sealed record InboundSettingsInput(
     AdditionalMixedInboundSettingsInput? AdditionalMixed = null,
     string? MixedMigrationChoice = null,
     MixedInboundAuthenticationSettingsInput? LocalAuthentication = null,
-    bool? AllowLocalAccess = null);
+    bool? AllowLocalAccess = null,
+    VmessInboundSettingsInput? Vmess = null);
 
 public sealed record CoreSettingsInput(
     bool LogEnabled,
@@ -554,6 +569,9 @@ public static class ApiMessageKeys
     public const string SettingsMixedUnsupported = "settings.mixedUnsupported";
     public const string SettingsShadowsocksCoreUnsupported = "settings.shadowsocksCoreUnsupported";
     public const string SettingsShadowsocksPasswordRequired = "settings.shadowsocksPasswordRequired";
+    public const string SettingsVmessCoreUnsupported = "settings.vmessCoreUnsupported";
+    public const string SettingsVmessPortRequired = "settings.vmessPortRequired";
+    public const string SettingsVmessClientIdInvalid = "settings.vmessClientIdInvalid";
     public const string SettingsInvalidCoreLogLevel = "settings.invalidCoreLogLevel";
     public const string SettingsInvalidCoreValue = "settings.invalidCoreValue";
     public const string SettingsInvalidFragment = "settings.invalidFragment";

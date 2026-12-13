@@ -61,6 +61,21 @@ test('inbound payload sends new passwords and explicit clear requests', () => {
   assert.equal(cleared.shadowsocks.allowLANConn, false)
 })
 
+test('inbound payload includes VMess listener settings without a client UUID', () => {
+  const body = buildInboundSettingsBody({
+    localPort: 10808,
+    vmess: { enabled: true, port: '20809', allowLANConn: true, allowLocalAccess: false, clientIdConfigured: true },
+  })
+
+  assert.deepEqual(body.vmess, {
+    enabled: true,
+    port: 20809,
+    allowLANConn: true,
+    allowLocalAccess: false,
+  })
+  assert.equal(JSON.stringify(body).includes('clientIdConfigured'), false)
+})
+
 test('nullableNumber preserves null and empty values as null', () => {
   assert.equal(nullableNumber(null), null)
   assert.equal(nullableNumber(undefined), null)

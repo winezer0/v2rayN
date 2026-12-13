@@ -5,6 +5,31 @@ namespace ServiceLib.Tests.CoreConfig;
 public class MihomoInboundTests
 {
     [Test]
+    public async Task GeneratesManagedVmessListenerWithUuidAndAeadMode()
+    {
+        var content = YamlUtils.FromYaml("rules: [MATCH,DIRECT]\n")!;
+        var inbound = CreateInbound();
+        inbound.VmessInbound = new VmessInboundItem
+        {
+            Enabled = true,
+            Port = 33909,
+            AllowLANConn = true,
+            ClientId = "26a59650-f7e4-4466-a63d-64737de720b0",
+        };
+
+        MihomoInboundService.Apply(content, inbound);
+
+        var vmess = Listeners(content).Single(item => Value(item, "name") == "v2rayn-vmess");
+        await Value(vmess, "type").Should().BeEqualTo("vmess");
+        await Value(vmess, "listen").Should().BeEqualTo("0.0.0.0");
+        await Value(vmess, "port").Should().BeEqualTo("33909");
+        await Value(vmess, "udp").Should().BeEqualTo("true");
+        var user = (YamlMappingNode)((YamlSequenceNode)vmess["users"]).Children.Single();
+        await Value(user, "uuid").Should().BeEqualTo("26a59650-f7e4-4466-a63d-64737de720b0");
+        await Value(user, "alterId").Should().BeEqualTo("0");
+    }
+
+    [Test]
     public async Task SubscriptionAuthenticationIsPreservedForMixedListeners()
     {
         var content = YamlUtils.FromYaml("authentication: ['subscriber:password']\n")!;
