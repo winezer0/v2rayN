@@ -29,6 +29,35 @@ async function assertSaveBarDoesNotCoverControls(page, selector, message) {
   assert.deepEqual(overlaps, [], message)
 }
 
+async function assertFixedSaveBarAboveNavigation(page, selector, message) {
+  const bar = page.locator(selector)
+  const nav = page.locator('.main-nav')
+  assert.equal(await bar.evaluate(element => getComputedStyle(element).position), 'fixed', `${message}: save bar stays fixed`)
+  const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight)
+  const viewportHeight = await page.evaluate(() => innerHeight)
+  const positions = [0, Math.floor((scrollHeight - viewportHeight) / 2), scrollHeight]
+  let firstBounds
+  for (const position of positions) {
+    await page.evaluate(y => scrollTo(0, y), position)
+    const bounds = await bar.boundingBox()
+    const navBounds = await nav.boundingBox()
+    if (!firstBounds) firstBounds = bounds
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= navBounds.y + 1, `${message}: save bar stays visible above navigation; bar=${JSON.stringify(bounds)}, nav=${JSON.stringify(navBounds)}`)
+  }
+  const lastField = await page.locator('.workspace .page').evaluate(root => {
+    const fields = [...root.querySelectorAll('input:not([type="hidden"]), select, textarea')]
+      .filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden')
+    const field = fields.at(-1)
+    if (!field) return null
+    const box = (field.closest('.check-inline') || field).getBoundingClientRect()
+    return { top: box.top, bottom: box.bottom }
+  })
+  const barBounds = await bar.boundingBox()
+  assert.ok(lastField && lastField.top >= 0 && lastField.bottom <= barBounds.y + 1, `${message}: final form control can scroll clear of save bar; field=${JSON.stringify(lastField)}, bar=${JSON.stringify(barBounds)}`)
+  assert.ok(Math.abs(firstBounds.y - barBounds.y) < 1, `${message}: save bar remains at the same viewport position after scrolling`)
+  await page.evaluate(() => scrollTo(0, 0))
+}
+
 try {
   for (const width of [360, 390, 430, 502, 760, 1280, 1440, 1920]) {
     for (const locale of ['zh-CN', 'en-US']) {
@@ -82,7 +111,7 @@ try {
       for (const id of ids) {
         await navigate(id)
         assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width, width), `${locale} ${width} ${id}: page overflow`)
-        if (['dns', 'settings', 'templates'].includes(id)) {
+        if (width > 760 && ['dns', 'settings', 'templates'].includes(id)) {
           await page.evaluate(() => scrollTo(0, 0))
           await assertSaveBarDoesNotCoverControls(page, '.save-bar', `${locale} ${width} ${id}: save bar does not cover page content`)
         }
@@ -120,12 +149,11 @@ try {
             assert.ok(bounds.height <= 64, 'save strip is not a large hint box')
             const field = page.locator(id === 'templates' ? '.template-code' : id === 'dns' ? '.dns-page .form-grid input' : '.settings-page .form-grid input').first()
             const fieldBounds = await field.boundingBox()
-            assert.ok(Math.abs(bounds.x - fieldBounds.x) < 1 && Math.abs(bounds.width - fieldBounds.width) < 1, 'save strip aligns with form fields, not viewport compensation margins')
+            assert.ok(Math.abs(bounds.x - fieldBounds.x) < 1 && Math.abs(bounds.width - fieldBounds.width) < 1, `save strip aligns with form fields; bar=${JSON.stringify(bounds)}, field=${JSON.stringify(fieldBounds)}`)
             assert.equal(await bar.locator('.save-bar-hint').count() ? await bar.locator('.save-bar-hint').isVisible() : false, false)
             const button = await bar.locator('button').boundingBox()
             saveSizes.push([button.width, button.height])
-            await bar.scrollIntoViewIfNeeded()
-            assert.ok((await bar.boundingBox()).y + (await bar.boundingBox()).height <= (await page.locator('.main-nav').boundingBox()).y + 1, `${locale} ${width} ${id}: save control stays above navigation; bar=${JSON.stringify(await bar.boundingBox())}, nav=${JSON.stringify(await page.locator('.main-nav').boundingBox())}`)
+            await assertFixedSaveBarAboveNavigation(page, '.save-bar', `${locale} ${width} ${id}`)
             await screenshot(`${id}-save`)
             await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
             const bottomBounds = await bar.boundingBox()
@@ -159,6 +187,10 @@ try {
             assert.ok(alignment < 2, `${locale} ${width}: update checkbox and label text are vertically aligned`)
           }
         } else {
+          if (['dns', 'settings', 'templates'].includes(id)) {
+            const bar = page.locator('.save-bar')
+            assert.equal(await bar.evaluate(element => getComputedStyle(element).position), 'static', `${locale} ${width} ${id}: desktop save bar remains in document flow`)
+          }
           if (['dns', 'templates', 'maintenance'].includes(id)) {
             const header = page.locator(`.${id}-page > .page-header`)
             const title = await header.locator('.page-title').boundingBox()
@@ -194,8 +226,7 @@ try {
             await tabs.nth(i).click()
             assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width, width))
             if (width <= 760 && id === 'maintenance' && i === 1) {
-              await page.evaluate(() => scrollTo(0, 0))
-              await assertSaveBarDoesNotCoverControls(page, '.mobile-webdav-actions .save-bar', `${locale} ${width}: WebDAV save bar does not cover its form controls`)
+              await assertFixedSaveBarAboveNavigation(page, '.mobile-webdav-actions .save-bar', `${locale} ${width}: WebDAV`)
             }
             await screenshot(`${id}-tab-${i}`)
           }

@@ -691,7 +691,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .footer-actions > .muted:first-child, .footer-actions > span:first-child { margin-right: auto; }
 
 @media (max-width: 760px) {
-  :root { --control-height: var(--control-height-touch); --font-input: 16px; --workspace-padding: var(--space-3);
+  :root { --control-height: var(--control-height-touch); --font-input: 16px; --workspace-padding: var(--space-3); --mobile-savebar-height: 64px;
     --font-caption: 12px;
     --font-label: 13px;
     --font-body: 14px;
@@ -789,7 +789,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Mobile reorganizes the same utility surfaces, rather than shrinking desktop rows. */
 @media (max-width: 760px) {
   .menu-shortcut { display: none; }
-  .app-shell:has(.main-nav) { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .app-shell:has(.main-nav) { padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + var(--space-2)); }
+  .app-shell:has(.save-bar) { padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + var(--mobile-savebar-height) + var(--space-2)); }
+  html:has(.save-bar) { scroll-padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + var(--mobile-savebar-height) + var(--space-2)); }
   .app-header { position: relative; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: var(--space-3); padding: var(--space-2) var(--workspace-padding); }
   .brand { min-height: var(--control-height); padding: 0; border: 0; font-size: var(--font-section); }
   .brand.unauthenticated { display: flex; }
@@ -989,7 +991,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .dns-page > .page-header > .button, .maintenance-page > .page-header > .button, .templates-page > .page-header > .button {
     flex: 0 0 auto;
   }
-  .save-bar { position: static; bottom: auto; width: 100%; min-width: 0; min-height: 60px; flex-wrap: nowrap; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; margin: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--border); background: var(--surface); scroll-margin-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + var(--space-2)); }
+  .save-bar { position: fixed; z-index: 9; inset-inline: var(--workspace-padding); bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom)); width: auto; min-width: 0; min-height: 60px; flex-wrap: nowrap; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; margin: 0; border: 0; border-top: 1px solid var(--border); background: var(--surface); }
+  .template-editor .save-bar, .mobile-webdav-actions .save-bar { inset-inline: calc(var(--workspace-padding) + var(--panel-padding) + var(--border-width)); }
   .save-bar > .button { min-width: 128px; min-height: var(--control-height); padding-inline: var(--space-4); margin-left: auto; }
   .section-heading > div { min-width: 0; }
   .section-heading small { overflow-wrap: anywhere; }
