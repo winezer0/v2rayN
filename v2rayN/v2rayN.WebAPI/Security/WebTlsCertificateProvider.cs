@@ -390,7 +390,7 @@ public static class WebTlsCertificateProvider
             return X509CertificateLoader.LoadPkcs12FromFile(
                 path,
                 certificate["Password"],
-                X509KeyStorageFlags.EphemeralKeySet);
+                GetPrivateKeyStorageFlags());
         }
 
         var subject = certificate["Subject"];
@@ -420,7 +420,9 @@ public static class WebTlsCertificateProvider
     private static X509KeyStorageFlags GetPrivateKeyStorageFlags() =>
         OperatingSystem.IsWindows()
             ? X509KeyStorageFlags.UserKeySet
-            : X509KeyStorageFlags.EphemeralKeySet;
+            : OperatingSystem.IsMacOS()
+                ? X509KeyStorageFlags.DefaultKeySet
+                : X509KeyStorageFlags.EphemeralKeySet;
 
     private static bool HasValues(IConfigurationSection section) =>
         section.Value is not null || section.GetChildren().Any();

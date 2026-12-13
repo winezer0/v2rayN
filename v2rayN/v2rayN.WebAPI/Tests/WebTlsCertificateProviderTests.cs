@@ -160,7 +160,9 @@ public class WebTlsCertificateProviderTests
             password: null,
             keyStorageFlags: OperatingSystem.IsWindows()
                 ? X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable
-                : X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
+                : OperatingSystem.IsMacOS()
+                    ? X509KeyStorageFlags.DefaultKeySet | X509KeyStorageFlags.Exportable
+                    : X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
     }
 
     private sealed class TemporaryDirectory : IDisposable
