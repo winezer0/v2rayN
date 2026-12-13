@@ -791,7 +791,7 @@
     "webLatestVersion": "最新 WebAPI 版本：{version}",
     "webBuildIdentity": "Commit {commit} · 构建于 {buildDate} · {rid} · {deployment}",
     "checkWebUpdate": "仅检查",
-    "installWebUpdate": "检查并更正",
+    "installWebUpdate": "检查并更新",
     "updateUnsupported": "当前平台或部署方式不支持此更新目标。",
     "updateSettingsSaved": "更新选项已保存",
     "batchCheck": "仅检查所选",

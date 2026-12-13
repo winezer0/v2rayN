@@ -791,7 +791,7 @@
     "webLatestVersion": "Latest WebAPI version: {version}",
     "webBuildIdentity": "Commit {commit} · built {buildDate} · {rid} · {deployment}",
     "checkWebUpdate": "Check only",
-    "installWebUpdate": "Check and repair",
+    "installWebUpdate": "Check and update",
     "updateUnsupported": "This update target is not supported on the current platform or deployment.",
     "updateSettingsSaved": "Update options saved",
     "batchCheck": "Check selected",
