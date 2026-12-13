@@ -64,6 +64,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: ${{ github.event_name != 'push' || github.ref_type == 'tag' }}
     name: macOS WebAPI and ServiceLib tests
     runs-on: macos-latest
     timeout-minutes: 30
