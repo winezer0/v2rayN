@@ -141,7 +141,7 @@ public class AdditionalMixedInboundTests
 
     [Test]
     [Arguments(true, false, true, 2081, false)]
-    [Arguments(false, true, true, 2082, true)]
+    [Arguments(false, true, true, 2082, false)]
     [Arguments(false, false, true, 2081, false)]
     public async Task LegacyMigrationIsIdempotentAndPreservesBindings(bool second, bool separate, bool baseLan, int port, bool extraLan)
     {

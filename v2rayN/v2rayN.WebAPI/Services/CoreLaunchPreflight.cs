@@ -45,6 +45,8 @@ internal static class CoreLaunchPreflight
         {
             if (!MixedInboundConfiguration.Migrate(inbound))
                 return new(profile, built, OperationView.Fail("inbound_mixed_migration_required", ApiMessageKeys.SettingsMixedMigrationRequired));
+            if (inbound.AllowLANConn && !V2rayRuntime.HasValidLocalMixedAuthentication(inbound))
+                return new(profile, built, OperationView.Fail("inbound_local_credentials_required", ApiMessageKeys.SettingsLocalMixedCredentialsRequired));
             if (inbound.LocalMixedAuthentication is { Enabled: true } localAuth
                 && !MixedInboundConfiguration.ValidCredentials(localAuth.User, localAuth.Password))
                 return new(profile, built, OperationView.Fail("inbound_local_credentials_required", ApiMessageKeys.SettingsLocalMixedCredentialsRequired));

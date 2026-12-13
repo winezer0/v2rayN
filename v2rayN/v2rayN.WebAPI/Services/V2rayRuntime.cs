@@ -230,6 +230,10 @@ public sealed partial class V2rayRuntime(
         await _mutations.RunAsync(async () =>
         {
             EnsureInboundDefaults(Config);
+            if (NormalizeUnauthenticatedLocalMixedLanBinding(Config.Inbound[0]))
+            {
+                AddLog("core", "Disabled network access for the local mixed inbound because valid inbound credentials are not configured.");
+            }
             EnsureCoreTypeMappings();
             // Migrate only API-owned preference identifiers; no ServiceLib code changes.
             Config.CheckUpdateItem.SelectedCoreTypes = NormalizeWebUpdateTargets(Config.CheckUpdateItem.SelectedCoreTypes);
@@ -242,10 +246,6 @@ public sealed partial class V2rayRuntime(
             if (proxyPortOverride is int configuredProxyPort)
             {
                 Config.Inbound[0].LocalPort = configuredProxyPort;
-            }
-            if (_configuration.GetValue<bool?>("V2RAYN_WEB_PROXY_LISTEN_ALL") is bool allowProxyFromLan)
-            {
-                Config.Inbound[0].AllowLANConn = allowProxyFromLan;
             }
             await EnsureConfigSaveSucceededAsync(() => ConfigTextHandler.SaveConfig());
         }, cancellationToken);

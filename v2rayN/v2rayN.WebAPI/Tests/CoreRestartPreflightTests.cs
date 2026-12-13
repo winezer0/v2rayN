@@ -13,6 +13,7 @@ public class CoreRestartPreflightTests
     [Arguments("unsupported", "inbound_mixed_unsupported")]
     [Arguments("credentials", "inbound_mixed_credentials_required")]
     [Arguments("local-credentials", "inbound_local_credentials_required")]
+    [Arguments("local-lan-without-auth", "inbound_local_credentials_required")]
     [Arguments("port", "inbound_mixed_port_invalid")]
     [Arguments("conflict", "inbound_mixed_port_conflict")]
     public async Task InvalidMixedInboundDoesNotStopRunningCore(string scenario, string code)
@@ -31,6 +32,7 @@ public class CoreRestartPreflightTests
         if (scenario == "conflict") inbound.AdditionalMixedInbound!.Port = inbound.LocalPort;
         if (scenario == "credentials") inbound.AdditionalMixedInbound!.Password = "";
         if (scenario == "local-credentials") inbound.LocalMixedAuthentication.Enabled = true;
+        if (scenario == "local-lan-without-auth") inbound.AllowLANConn = true;
         if (scenario == "port") inbound.AdditionalMixedInbound!.Port = 65536;
         if (scenario == "unsupported")
             built = built with { MainResult = built.MainResult with { Context = context with { Node = new ProfileItem { ConfigType = EConfigType.Custom }, RunCoreType = ECoreType.Xray } } };

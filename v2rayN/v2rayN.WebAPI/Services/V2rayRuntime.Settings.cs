@@ -1474,7 +1474,9 @@ public sealed partial class V2rayRuntime
             return OperationView.Fail("inbound_mixed_migration_required", ApiMessageKeys.SettingsMixedMigrationRequired);
         }
         var localAuth = ResolveLocalAuthentication(input, currentInbound);
-        if (localAuth.Enabled && !MixedInboundConfiguration.ValidCredentials(localAuth.User, localAuth.Password))
+        var validLocalAuth = localAuth.Enabled && MixedInboundConfiguration.ValidCredentials(localAuth.User, localAuth.Password);
+        var baseInboundAllowsLan = input.AllowLANConn && !(input.AdditionalMixed is null && input.NewPort4LAN);
+        if ((localAuth.Enabled || baseInboundAllowsLan) && !validLocalAuth)
             return OperationView.Fail("inbound_local_credentials_required", ApiMessageKeys.SettingsLocalMixedCredentialsRequired);
         var additional = ResolveAdditionalMixed(input, currentInbound);
         if (additional.Port is < 0 or > 65535)
@@ -1682,6 +1684,17 @@ public sealed partial class V2rayRuntime
         if (!string.IsNullOrEmpty(supplied.Password)) auth.Password = supplied.Password;
         else if (supplied.ClearPassword) auth.Password = "";
         return auth;
+    }
+
+    internal static bool HasValidLocalMixedAuthentication(InItem inbound) =>
+        inbound.LocalMixedAuthentication is { Enabled: true } auth
+        && MixedInboundConfiguration.ValidCredentials(auth.User, auth.Password);
+
+    internal static bool NormalizeUnauthenticatedLocalMixedLanBinding(InItem inbound)
+    {
+        if (!inbound.AllowLANConn || HasValidLocalMixedAuthentication(inbound)) return false;
+        inbound.AllowLANConn = false;
+        return true;
     }
 
     internal static AdditionalMixedInboundItem ResolveAdditionalMixed(InboundSettingsInput input, InItem current)

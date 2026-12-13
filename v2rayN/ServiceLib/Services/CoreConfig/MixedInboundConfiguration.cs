@@ -49,6 +49,10 @@ public static class MixedInboundConfiguration
             : separateLan ? LegacyChoice(inbound, "lan")
             : inbound.SecondLocalPortEnabled ? LegacyChoice(inbound, "local-secondary")
             : new() { User = inbound.User ?? string.Empty, Password = inbound.Pass ?? string.Empty };
+        // Automatic format migration must not create a new network-facing listener.
+        // The explicit "lan" choice still honors a user's deliberate request.
+        if (choice is null && separateLan)
+            inbound.AdditionalMixedInbound.AllowLANConn = false;
         if (inbound.AdditionalMixedInbound.Port == 0)
             inbound.AdditionalMixedInbound.Port = DefaultAdditionalPort(inbound.LocalPort);
         inbound.AllowLANConn = inbound.AllowLANConn && !separateLan;

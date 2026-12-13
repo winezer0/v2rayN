@@ -36,10 +36,12 @@ test('migration choices and port/authentication errors prevent saving', () => {
 })
 
 
-test('local authentication is optional even with LAN and retains only explicit write fields', () => {
-  assert.equal(localMixedError({ allowLANConn: true, localAuthentication: { enabled: false } }), null)
+test('local authentication is optional on loopback but required for network access', () => {
+  assert.equal(localMixedError({ allowLANConn: false, localAuthentication: { enabled: false } }), null)
+  assert.equal(localMixedError({ allowLANConn: true, localAuthentication: { enabled: false } }), 'settings.localMixedCredentialsRequired')
   assert.equal(localMixedError({ localAuthentication: { enabled: true, user: 'admin' } }), 'settings.localMixedCredentialsRequired')
   assert.equal(localMixedError({ localAuthentication: { enabled: true, user: 'admin', passwordConfigured: true } }), null)
+  assert.equal(localMixedError({ allowLANConn: true, localAuthentication: { enabled: true, user: 'admin', passwordConfigured: true } }), null)
   assert.equal(localMixedError({ localAuthentication: { enabled: true, user: 'bad:name', password: 'secret' } }), 'settings.localMixedCredentialsRequired')
   const body = buildInboundSettingsBody({ localPort: 2080, localAuthentication: { enabled: true, user: 'admin', password: '', passwordConfigured: true } })
   assert.deepEqual(body.localAuthentication, { enabled: true, user: 'admin', password: null, clearPassword: false })

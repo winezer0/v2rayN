@@ -14,7 +14,11 @@ function credentialsValid(auth: Inbound): boolean {
 
 export function localMixedError(form: Inbound): string | null {
   const auth = form.localAuthentication || {}
-  return auth.enabled && !credentialsValid(auth) ? 'settings.localMixedCredentialsRequired' : null
+  const networkAccessWithoutAuth = Boolean(form.allowLANConn) && !auth.enabled
+  const enabledAuthWithInvalidCredentials = auth.enabled && !credentialsValid(auth)
+  return networkAccessWithoutAuth || enabledAuthWithInvalidCredentials
+    ? 'settings.localMixedCredentialsRequired'
+    : null
 }
 
 export function additionalMixedError(form: Inbound, saved: Inbound = {}): string | null {

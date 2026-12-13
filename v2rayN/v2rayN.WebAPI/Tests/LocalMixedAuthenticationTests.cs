@@ -14,16 +14,30 @@ public class LocalMixedAuthenticationTests
             LocalAuthentication: new(enabled, "local-user", password));
 
     [Test]
-    public async Task AuthenticationIsOptionalAndLanDoesNotForceIt()
+    public async Task LanAccessRequiresValidLocalMixedAuthentication()
     {
         var inbound = new InItem();
-        await V2rayRuntime.ValidateInboundSettingsInput(Input(false, lan: true), inbound).Should().BeNull();
+        await V2rayRuntime.ValidateInboundSettingsInput(Input(false), inbound).Should().BeNull();
+        await V2rayRuntime.ValidateInboundSettingsInput(Input(false, lan: true), inbound)!.Code.Should().BeEqualTo("inbound_local_credentials_required");
         await V2rayRuntime.ValidateInboundSettingsInput(Input(true), inbound)!.Code.Should().BeEqualTo("inbound_local_credentials_required");
-        await V2rayRuntime.ValidateInboundSettingsInput(Input(true, "secret"), inbound).Should().BeNull();
+        await V2rayRuntime.ValidateInboundSettingsInput(Input(true, "secret", lan: true), inbound).Should().BeNull();
         await V2rayRuntime.ValidateInboundSettingsInput(Input(true, "secret") with
         {
             LocalAuthentication = new(true, "invalid:name", "secret"),
         }, inbound)!.Code.Should().BeEqualTo("inbound_local_credentials_required");
+    }
+
+    [Test]
+    public async Task UnsafePersistedLanBindingFallsBackToLoopbackUnlessAuthenticationIsValid()
+    {
+        var inbound = new InItem { AllowLANConn = true };
+        await V2rayRuntime.NormalizeUnauthenticatedLocalMixedLanBinding(inbound).Should().BeTrue();
+        await inbound.AllowLANConn.Should().BeFalse();
+
+        inbound.AllowLANConn = true;
+        inbound.LocalMixedAuthentication = new() { Enabled = true, User = "local-user", Password = "secret" };
+        await V2rayRuntime.NormalizeUnauthenticatedLocalMixedLanBinding(inbound).Should().BeFalse();
+        await inbound.AllowLANConn.Should().BeTrue();
     }
 
     [Test]
