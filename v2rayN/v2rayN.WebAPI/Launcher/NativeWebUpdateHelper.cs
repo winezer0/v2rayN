@@ -11,7 +11,7 @@ internal sealed record NativeWebUpdatePlan(
     string CandidateDirectory,
     string BackupDirectory,
     string InstanceLockPath,
-    string HealthUri,
+    WebHealthProbeTarget HealthTarget,
     string[] HostArguments,
     string ExpectedVersion,
     string ExpectedCommit,
@@ -400,7 +400,7 @@ internal static class NativeWebUpdateHelper
             || string.IsNullOrWhiteSpace(plan.ExpectedCommit)
             || plan.ExpectedWebUiSha256 is { } webUiSha
                 && (webUiSha.Length != 64 || !webUiSha.All(Uri.IsHexDigit))
-            || !WebProbeUriResolver.IsProbeableLoopbackUri(plan.HealthUri))
+            || !WebProbeUriResolver.IsProbeableTarget(plan.HealthTarget))
         {
             throw new InvalidDataException("The update plan has an unsupported target or identity.");
         }
@@ -513,7 +513,7 @@ internal static class NativeWebUpdateHelper
                     Path.GetFullPath(V2rayRuntime.WebUpdateRuntimeStatePath), pathComparison)
                 && string.Equals(Path.GetFullPath(plan.ProgressPath),
                     Path.GetFullPath(Utils.GetTempPath("WebAPI-update-progress.json")), pathComparison)
-                && WebProbeUriResolver.IsProbeableLoopbackUri(plan.HealthUri)
+                && WebProbeUriResolver.IsProbeableTarget(plan.HealthTarget)
                 && WebUpdatePackageStager.IsValidVersion(plan.PreviousVersion)
                 && plan.HostArguments is not null
                 && !plan.HostArguments.Any(argument => argument is "--stop" or "--apply-WebAPI-update" or "--background" or "--background-child");
@@ -787,8 +787,7 @@ internal static class NativeWebUpdateHelper
         string expectedVersion,
         TimeSpan timeout)
     {
-        var healthProbe = new HttpWebHealthProbe();
-        var healthUri = new Uri(plan.HealthUri);
+        var healthProbe = new WebHealthProbe();
         var deadline = DateTimeOffset.UtcNow + timeout;
         int? lastOwnerProcessId = null;
         var lastHealth = new WebHealthProbeResult(false, null);
@@ -798,7 +797,7 @@ internal static class NativeWebUpdateHelper
             if (WebInstanceLock.IsHeld(plan.InstanceLockPath))
             {
                 lastOwnerProcessId = WebInstanceLock.ReadOwnerProcessId(plan.InstanceLockPath);
-                lastHealth = await healthProbe.ProbeAsync(healthUri, CancellationToken.None);
+                lastHealth = await healthProbe.ProbeAsync(plan.HealthTarget, CancellationToken.None);
                 lastRuntimeIntentSatisfied = RuntimeIntentIsSatisfied(plan.RuntimeIntentPath, lastHealth);
                 if (lastOwnerProcessId.HasValue && lastHealth.IsHealthy && lastHealth.InstanceProcessId == lastOwnerProcessId
                     && string.Equals(lastHealth.WebVersion, expectedVersion, StringComparison.Ordinal)

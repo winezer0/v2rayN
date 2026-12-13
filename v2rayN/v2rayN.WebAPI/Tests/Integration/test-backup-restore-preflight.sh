@@ -6,7 +6,6 @@ script_path="$(realpath "${BASH_SOURCE[0]}")"
 test -x "$executable"
 command -v curl >/dev/null
 command -v python3 >/dev/null
-command -v openssl >/dev/null
 
 # A service-based Linux runner may keep this test in system.slice even after its
 # environment markers are cleared. Move the entire test (and the WebAPI children
@@ -29,16 +28,19 @@ fi
 
 temporary="$(mktemp -d "${TMPDIR:-/tmp}/v2rayn-backup-restore-preflight.XXXXXX")"
 app_pid=""
+replacement_pid=""
 cleanup() {
-  if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
-    kill -TERM "$app_pid" 2>/dev/null || true
-    for _ in {1..40}; do
-      kill -0 "$app_pid" 2>/dev/null || break
-      sleep 0.1
-    done
-    kill -KILL "$app_pid" 2>/dev/null || true
-    wait "$app_pid" 2>/dev/null || true
-  fi
+  for process_id in "$app_pid" "$replacement_pid"; do
+    if [[ -n "$process_id" ]] && kill -0 "$process_id" 2>/dev/null; then
+      kill -TERM "$process_id" 2>/dev/null || true
+      for _ in {1..40}; do
+        kill -0 "$process_id" 2>/dev/null || break
+        sleep 0.1
+      done
+      kill -KILL "$process_id" 2>/dev/null || true
+      wait "$process_id" 2>/dev/null || true
+    fi
+  done
   rm -rf "$temporary"
 }
 trap cleanup EXIT HUP INT TERM
@@ -72,6 +74,111 @@ for path in sorted(p for p in root.rglob("*") if p.is_file()):
 PY
 }
 
+run_https_background_case() {
+  local case_root="$temporary/https-background" data_home="$temporary/https-background-data"
+  local port url key lock_path certificate certificate_hash first_pid second_pid ready
+  mkdir -p "$case_root" "$data_home"
+  key="https-background-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+  port="$(port)"
+  url="https://127.0.0.1:$port"
+  lock_path="$data_home/v2rayN/v2rayN.WebAPI.instance.lock"
+  certificate="$data_home/v2rayN/WebAPIData/webapi-https.pfx"
+  launch_https_background() {
+    env \
+      -u ASPNETCORE_URLS -u ASPNETCORE_HTTP_PORTS -u ASPNETCORE_HTTPS_PORTS \
+      -u INVOCATION_ID -u JOURNAL_STREAM -u NOTIFY_SOCKET \
+      -u DOTNET_RUNNING_IN_CONTAINER -u container \
+      "V2RAYN_WEB_API_KEY=$key" \
+      V2RAYN_WEB_AUTOSTART=false \
+      V2RAYN_WEB_INTERACTIVE_LAUNCH=1 \
+      "V2RAYN_DATA_HOME=$data_home" \
+      "Kestrel__Endpoints__Https__Url=$url" \
+      "$executable" --background
+  }
+
+  launch_https_background >"$case_root/start-first.log" 2>&1 || {
+    cat "$case_root/start-first.log" >&2
+    return 1
+  }
+  first_pid="$(tr -d '\r\n' <"$lock_path")"
+  replacement_pid="$first_pid"
+  test -s "$certificate"
+  certificate_hash="$(sha256sum "$certificate" | cut -d' ' -f1)"
+  ready=false
+  for _ in {1..40}; do
+    if curl --noproxy '*' --insecure --silent --show-error --fail \
+      "$url/api/health" -o "$case_root/health-first.json" 2>/dev/null; then
+      ready=true
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$ready" == true ]] || { cat "$case_root/start-first.log" >&2; echo 'HTTPS-only background instance did not become healthy.' >&2; return 1; }
+  if curl --noproxy '*' --silent --show-error --fail --max-time 1 \
+    "http://127.0.0.1:$port/api/health" -o /dev/null 2>/dev/null; then
+    echo 'HTTPS-only background instance unexpectedly opened an HTTP listener.' >&2
+    return 1
+  fi
+
+  env \
+    -u ASPNETCORE_URLS -u ASPNETCORE_HTTP_PORTS -u ASPNETCORE_HTTPS_PORTS \
+    -u INVOCATION_ID -u JOURNAL_STREAM -u NOTIFY_SOCKET \
+    -u DOTNET_RUNNING_IN_CONTAINER -u container \
+    "V2RAYN_WEB_API_KEY=$key" \
+    "V2RAYN_DATA_HOME=$data_home" \
+    "Kestrel__Endpoints__Https__Url=$url" \
+    "$executable" --stop >"$case_root/stop-first.log" 2>&1 || {
+      cat "$case_root/stop-first.log" >&2
+      return 1
+    }
+  for _ in {1..100}; do
+    kill -0 "$first_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -0 "$first_pid" 2>/dev/null && { echo 'HTTPS-only instance did not stop.' >&2; return 1; }
+  replacement_pid=""
+
+  launch_https_background >"$case_root/start-second.log" 2>&1 || {
+    cat "$case_root/start-second.log" >&2
+    return 1
+  }
+  second_pid="$(tr -d '\r\n' <"$lock_path")"
+  replacement_pid="$second_pid"
+  [[ "$second_pid" != "$first_pid" ]] || { echo 'HTTPS-only restart did not create a new process.' >&2; return 1; }
+  [[ "$(sha256sum "$certificate" | cut -d' ' -f1)" == "$certificate_hash" ]] || {
+    echo 'HTTPS-only restart rotated the persistent automatic certificate.' >&2
+    return 1
+  }
+  ready=false
+  for _ in {1..40}; do
+    if curl --noproxy '*' --insecure --silent --show-error --fail \
+      "$url/api/health" -o "$case_root/health-second.json" 2>/dev/null; then
+      ready=true
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$ready" == true ]] || { cat "$case_root/start-second.log" >&2; echo 'HTTPS-only restarted instance did not become healthy.' >&2; return 1; }
+  env \
+    -u ASPNETCORE_URLS -u ASPNETCORE_HTTP_PORTS -u ASPNETCORE_HTTPS_PORTS \
+    -u INVOCATION_ID -u JOURNAL_STREAM -u NOTIFY_SOCKET \
+    -u DOTNET_RUNNING_IN_CONTAINER -u container \
+    "V2RAYN_WEB_API_KEY=$key" \
+    "V2RAYN_DATA_HOME=$data_home" \
+    "Kestrel__Endpoints__Https__Url=$url" \
+    "$executable" --stop >"$case_root/stop-second.log" 2>&1 || {
+      cat "$case_root/stop-second.log" >&2
+      return 1
+    }
+  for _ in {1..100}; do
+    kill -0 "$second_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -0 "$second_pid" 2>/dev/null && { echo 'HTTPS-only restarted instance did not stop.' >&2; return 1; }
+  replacement_pid=""
+  printf 'HTTPS-only background start/stop and persistent certificate passed.\n'
+}
+
 run_refusal_case() {
   local name="$1" listener="$2" scheme="$3" expected_key="$4" missing_setsid="$5"
   local case_root="$temporary/$name" data_home="$temporary/$name-data" key url pid lock_path token
@@ -83,17 +190,7 @@ run_refusal_case() {
   if [[ "$scheme" == https ]]; then
     url="https://127.0.0.1:$listen_port"
     curl_tls=(--insecure)
-    openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
-      -subj /CN=localhost \
-      -keyout "$case_root/key.pem" -out "$case_root/cert.pem" >/dev/null 2>&1
-    openssl pkcs12 -export -out "$case_root/cert.pfx" \
-      -inkey "$case_root/key.pem" -in "$case_root/cert.pem" \
-      -passout pass:restore-smoke >/dev/null 2>&1
-    process_env+=(
-      "Kestrel__Endpoints__Https__Url=https://127.0.0.1:$listen_port"
-      "Kestrel__Endpoints__Https__Certificate__Path=$case_root/cert.pfx"
-      'Kestrel__Endpoints__Https__Certificate__Password=restore-smoke'
-    )
+    process_env+=("Kestrel__Endpoints__Https__Url=https://127.0.0.1:$listen_port")
   else
     url="http://$listener:$listen_port"
     process_env+=("ASPNETCORE_URLS=$url")
@@ -236,17 +333,7 @@ PY
   app_pid=""
 }
 
-https_port="$(port)"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
-  -subj /CN=localhost \
-  -keyout "$temporary/key.pem" -out "$temporary/cert.pem" >/dev/null 2>&1
-openssl pkcs12 -export -out "$temporary/cert.pfx" \
-  -inkey "$temporary/key.pem" -in "$temporary/cert.pem" \
-  -passout pass:restore-smoke >/dev/null 2>&1
-
-run_refusal_case \
-  https-only "https://127.0.0.1:$https_port" https \
-  backup.restoreProbeUnavailable false
+run_https_background_case
 run_refusal_case \
   explicit-lan "$(lan_address)" http \
   backup.restoreProbeUnavailable false
@@ -254,4 +341,4 @@ run_refusal_case \
   missing-setsid 127.0.0.1 http \
   backup.restoreSetSidUnavailable true
 
-printf 'Linux backup-restore preflight refusal tests passed.\n'
+printf 'Linux HTTPS lifecycle and backup-restore refusal tests passed.\n'

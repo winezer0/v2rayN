@@ -140,7 +140,7 @@ public class WebRestartCoordinatorTests
             delay: Delay);
         var result = await coordinator.StartReplacementAfterOwnerReleaseAsync(
             currentScope,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             NewCommand());
 
         await result.Success.Should().BeTrue();
@@ -167,7 +167,7 @@ public class WebRestartCoordinatorTests
 
         var result = await coordinator.StartReplacementAfterOwnerReleaseAsync(
             lockPath,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             NewCommand());
 
         await result.Success.Should().BeFalse();
@@ -192,7 +192,7 @@ public class WebRestartCoordinatorTests
 
         var result = await coordinator.StartReplacementAfterOwnerReleaseAsync(
             lockPath,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             NewCommand());
 
         await result.Success.Should().BeFalse();
@@ -221,7 +221,7 @@ public class WebRestartCoordinatorTests
 
         var result = await coordinator.StartReplacementAfterOwnerReleaseAsync(
             lockPath,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             NewCommand());
 
         await result.Success.Should().BeFalse();
@@ -249,7 +249,7 @@ public class WebRestartCoordinatorTests
 
         var result = await coordinator.StartReplacementAfterOwnerReleaseAsync(
             lockPath,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             NewCommand());
 
         await result.Success.Should().BeFalse();
@@ -293,7 +293,7 @@ public class WebRestartCoordinatorTests
 
         var result = await coordinator.StartReplacementAfterOwnerReleaseAsync(
             lockPath,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             NewCommand());
 
         await result.Success.Should().BeFalse();
@@ -309,6 +309,12 @@ public class WebRestartCoordinatorTests
         "/usr/bin/setsid",
         ["/opt/v2rayN.WebAPI", WebLaunchOptions.BackgroundChildFlag],
         "/opt");
+
+    private static WebHealthProbeTarget HttpHealthTarget(string value)
+    {
+        var uri = new Uri(value);
+        return new WebHealthProbeTarget(uri, uri.Host.Trim('[', ']'), "localhost");
+    }
 
     private sealed class FakeOwnershipProbe : IWebInstanceOwnershipProbe
     {
@@ -361,9 +367,9 @@ public class WebRestartCoordinatorTests
     {
         public Uri? LastUri { get; private set; }
 
-        public Task<WebHealthProbeResult> ProbeAsync(Uri healthUri, CancellationToken cancellationToken)
+        public Task<WebHealthProbeResult> ProbeAsync(WebHealthProbeTarget target, CancellationToken cancellationToken)
         {
-            LastUri = healthUri;
+            LastUri = target.HealthUri;
             onProbe?.Invoke();
             return Task.FromResult(new WebHealthProbeResult(processId.HasValue, processId));
         }

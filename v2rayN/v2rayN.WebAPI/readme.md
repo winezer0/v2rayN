@@ -23,6 +23,17 @@ API 不会自动打开浏览器。在 Linux 终端中不带参数启动时，程
 
 默认监听地址为 `http://127.0.0.1:5080`。单机部署可设置 `V2RAYN_WEB_LOCAL_AUTH_BYPASS=true`，让同源 WebUI 在本机申请普通 API 会话。该设置默认是 `false`；开启后，所有生效的监听地址都会自动改绑到 `127.0.0.1`，保留配置的端口、HTTP/HTTPS 协议和证书设置；无法安全解析的监听配置会导致启动失败。关闭时仍需像以往一样通过回环 WebUI 完成首次 Management Key 设置。只有所有监听地址都是回环地址（`127.0.0.1`、`localhost` 或 `[::1]`）时，原生本机安装才可以不设置 `V2RAYN_WEB_API_KEY`。
 
+需要直接通过 HTTPS 访问时，可将监听地址配置为 `https://0.0.0.0:5443`，或配置 `Kestrel:Endpoints` 的 HTTPS 端点。若生效的 HTTPS 端点没有指定证书，WebAPI 首次启动会自动生成自签名证书，保存在安装数据目录 `WebAPIData/webapi-https.pfx`；Linux 上目录和私钥文件权限分别限制为 `0700` 和 `0600`。证书会跨重启、自更新和恢复保留，更新不会额外开启 HTTP 端口。浏览器会提示该自签名证书不受信任；如需消除提示，可在客户端信任该证书或配置自己的证书。配置自有 PFX 的示例：
+
+```dotenv
+V2RAYN_WEB_API_KEY=replace-with-a-long-random-management-key
+Kestrel__Endpoints__Https__Url=https://0.0.0.0:5443
+Kestrel__Endpoints__Https__Certificate__Path=/path/to/webapi.pfx
+Kestrel__Endpoints__Https__Certificate__Password=replace-with-certificate-password
+```
+
+后台启动、停止、自更新和恢复会通过 HTTPS 使用同一证书身份探测本机实例；这些生命周期操作不要求额外配置 HTTP 健康端口。非回环监听仍必须设置 `V2RAYN_WEB_API_KEY`。
+
 Windows 部署时，解压完整安装包，在目录中复制 `.env.example` 为 `.env`，然后启动程序：
 
 ```powershell
@@ -33,7 +44,7 @@ Copy-Item .env.example .env
 
 打开 `http://127.0.0.1:5080/` 使用内置 WebUI。默认配置合适时，`.env` 文件可以省略。
 
-LAN、NAS、无头环境、容器或 systemd 部署必须预先设置 `V2RAYN_WEB_API_KEY`。systemd 和容器部署即使只监听回环地址也必须设置。任何非回环监听地址（包括 `0.0.0.0`、`[::]`、通配符/主机名绑定及 LAN IP）若未设置该环境变量，都会导致程序拒绝启动，即使此前曾通过本机初始化保存过 Key。检查依据是最终生效的 ASP.NET Core 配置，包括 `ASPNETCORE_URLS`、命令行 `--urls`、`ASPNETCORE_HTTP_PORTS` / `ASPNETCORE_HTTPS_PORTS`（通配符绑定）和 `Kestrel:Endpoints`，并遵循其优先级。配置了多个 URL 时，只要其中一个不是回环地址就必须设置 Key；请求的 Host 请求头不会改变暴露范围。远程访问前，应先设置 Key，再配置例如 `ASPNETCORE_URLS=http://0.0.0.0:5080` 的监听地址，并使用防火墙/VPN 或 HTTPS 反向代理保护服务；不要直接暴露到互联网。
+LAN、NAS、无头环境、容器或 systemd 部署必须预先设置 `V2RAYN_WEB_API_KEY`。systemd 和容器部署即使只监听回环地址也必须设置。任何非回环监听地址（包括 `0.0.0.0`、`[::]`、通配符/主机名绑定及 LAN IP）若未设置该环境变量，都会导致程序拒绝启动，即使此前曾通过本机初始化保存过 Key。检查依据是最终生效的 ASP.NET Core 配置，包括 `ASPNETCORE_URLS`、命令行 `--urls`、`ASPNETCORE_HTTP_PORTS` / `ASPNETCORE_HTTPS_PORTS`（通配符绑定）和 `Kestrel:Endpoints`，并遵循其优先级。配置了多个 URL 时，只要其中一个不是回环地址就必须设置 Key；请求的 Host 请求头不会改变暴露范围。远程访问前先设置 Key，并使用 HTTPS 与防火墙/VPN 或同源反向代理保护服务；不要直接暴露到互联网。
 
 `GET /api/health` 提供不含敏感信息的健康检查。认证后，`GET /api/status` 会返回运行中的 Backend 版本、提交号、运行时标识和能力信息。API 选项端点（包括 `/api/editor-options` 和 DNS 编辑器选项）是从 ServiceLib 派生值的权威来源；客户端应读取这些端点，而不要复制枚举或选项列表。
 

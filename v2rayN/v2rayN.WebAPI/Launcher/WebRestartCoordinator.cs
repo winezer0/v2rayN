@@ -256,7 +256,7 @@ public sealed class NativeWebRestartCoordinator
 
     public async Task<WebRestartHandoffResult> StartReplacementAfterOwnerReleaseAsync(
         string lockPath,
-        Uri healthUri,
+        WebHealthProbeTarget healthTarget,
         WebReplacementCommand command,
         CancellationToken cancellationToken = default,
         bool? expectedCoreRunning = null)
@@ -296,7 +296,7 @@ public sealed class NativeWebRestartCoordinator
                     var ownerProcessId = _ownershipProbe.ReadOwnerProcessId(lockPath);
                     if (ownerProcessId == replacement.Id)
                     {
-                        var health = await _healthProbe.ProbeAsync(healthUri, cancellationToken);
+                        var health = await _healthProbe.ProbeAsync(healthTarget, cancellationToken);
                         if (health.IsHealthy && health.InstanceProcessId == replacement.Id)
                         {
                             if (expectedCoreRunning is bool wasRunning && !CoreIntentMatches(health, wasRunning))

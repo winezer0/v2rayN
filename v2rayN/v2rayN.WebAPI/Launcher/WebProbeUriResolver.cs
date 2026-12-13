@@ -4,44 +4,79 @@ using v2rayN.WebAPI.Security;
 namespace v2rayN.WebAPI.Launcher;
 
 /// <summary>
-/// Resolves the loopback HTTP health-probe endpoint that matches an instance's effective
-/// Kestrel listeners. The diagnostic endpoint is loopback-only, so a probe is produced
-/// only for listeners that can be reached over a loopback address; listeners that cannot
-/// (HTTPS-only, an explicit non-loopback address, or malformed configuration) are
-/// rejected instead of being rewritten to a guessed address or port. The rule set is
-/// shared with the health diagnostics and the update helper: every produced URI passes
-/// <see cref="IsProbeableLoopbackUri"/>.
+/// Describes a local health request independently from the listener's bind address.
+/// For HTTPS, the URI host supplies TLS SNI while the socket always connects to a
+/// loopback address and the HTTP Host remains local for process diagnostics.
 /// </summary>
+public sealed record WebHealthProbeTarget(
+    Uri HealthUri,
+    string ConnectAddress,
+    string RequestHost,
+    string? CertificateSha256 = null);
+
+/// <summary>Resolves a verifiable local health target for an effective Kestrel listener.</summary>
 public static class WebProbeUriResolver
 {
     public const string HealthPath = "/api/health";
+    public const string DiagnosticRequestHost = "localhost";
 
-    public sealed record WebProbeEndpoints(Uri HealthUri);
+    public sealed record WebProbeEndpoints(WebHealthProbeTarget HealthProbeTarget);
 
-    /// <summary>
-    /// True when a URI can carry a verifiable health probe: plain HTTP to a host the
-    /// health diagnostics accept as local (localhost, 127.0.0.1 or ::1). The update
-    /// helper and the produced probe URIs both use this single rule.
-    /// </summary>
-    public static bool IsProbeableLoopbackUri(string? value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && uri.Scheme == Uri.UriSchemeHttp
-        && WebSetupAccessPolicy.IsLocalHost(uri.Host);
-
-    /// <summary>
-    /// Resolves the health URL for the first effective listener that can be probed over
-    /// loopback HTTP. Returns false when no listener can be probed reliably.
-    /// </summary>
-    public static bool TryResolve(IConfiguration configuration, out WebProbeEndpoints endpoints)
+    public static bool IsProbeableTarget(WebHealthProbeTarget? target)
     {
+        if (target is null
+            || !Uri.TryCreate(target.HealthUri?.ToString(), UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || (uri.Scheme == Uri.UriSchemeHttp && !WebSetupAccessPolicy.IsLocalHost(uri.Host))
+            || uri.Port is < 1 or > 65535
+            || !string.Equals(uri.AbsolutePath, HealthPath, StringComparison.Ordinal)
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !IPAddress.TryParse(target.ConnectAddress, out var connectAddress)
+            || (!connectAddress.Equals(IPAddress.Loopback)
+                && !connectAddress.Equals(IPAddress.IPv6Loopback))
+            || !WebSetupAccessPolicy.IsLocalHost(target.RequestHost))
+        {
+            return false;
+        }
+
+        return uri.Scheme != Uri.UriSchemeHttps
+            || WebTlsCertificateProvider.IsSha256Fingerprint(target.CertificateSha256);
+    }
+
+    public static bool TryResolve(
+        IConfiguration configuration,
+        out WebProbeEndpoints endpoints,
+        string? startupPath = null,
+        string? contentRootPath = null)
+    {
+        startupPath ??= Utils.StartupPath();
+        contentRootPath ??= AppContext.BaseDirectory;
         foreach (var listenUrl in WebListenerSecurityPolicy.GetEffectiveUrls(configuration))
         {
-            if (!TryCreateHealthUri(listenUrl, out var healthUri))
+            if (!TryCreateTarget(listenUrl, out var target))
             {
                 continue;
             }
 
-            endpoints = new WebProbeEndpoints(healthUri);
+            if (target.HealthUri.Scheme == Uri.UriSchemeHttps)
+            {
+                var certificateSha256 = WebTlsCertificateProvider.GetProbeCertificateSha256(
+                    configuration,
+                    listenUrl,
+                    target.HealthUri.Host.Trim('[', ']'),
+                    startupPath,
+                    contentRootPath);
+                target = target with { CertificateSha256 = certificateSha256 };
+            }
+
+            if (!IsProbeableTarget(target))
+            {
+                continue;
+            }
+
+            endpoints = new WebProbeEndpoints(target);
             return true;
         }
 
@@ -49,14 +84,9 @@ public static class WebProbeUriResolver
         return false;
     }
 
-    /// <summary>
-    /// Maps one effective listen URL to its loopback health-probe URL. Kestrel treats
-    /// non-loopback host names as wildcard binds, so those probe the local host name to
-    /// cover both address families; explicit wildcards keep their address family.
-    /// </summary>
-    public static bool TryCreateHealthUri(string listenUrl, out Uri healthUri)
+    public static bool TryCreateTarget(string listenUrl, out WebHealthProbeTarget target)
     {
-        healthUri = null!;
+        target = null!;
         var trimmed = listenUrl?.Trim() ?? string.Empty;
         var schemeSeparator = trimmed.IndexOf("://", StringComparison.Ordinal);
         if (schemeSeparator <= 0)
@@ -64,46 +94,56 @@ public static class WebProbeUriResolver
             return false;
         }
 
-        // Kestrel's "*" and "+" wildcard hosts are not valid System.Uri hosts; replace the
-        // host token so the URL can be parsed, and remember to probe the local host name.
+        // Kestrel wildcard hosts are not valid System.Uri hosts. Use localhost for the
+        // TLS identity and health Host header while connecting directly to loopback.
         var authorityStart = schemeSeparator + 3;
         var wildcard = authorityStart < trimmed.Length && trimmed[authorityStart] is '*' or '+';
         var normalized = wildcard
             ? string.Concat(trimmed.AsSpan(0, authorityStart), "localhost", trimmed.AsSpan(authorityStart + 1))
             : trimmed;
-        if (!Uri.TryCreate(normalized, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
+        if (!Uri.TryCreate(normalized, UriKind.Absolute, out var listener)
+            || (listener.Scheme != Uri.UriSchemeHttp && listener.Scheme != Uri.UriSchemeHttps))
         {
             return false;
         }
 
-        var probeHost = wildcard ? "localhost" : MapToLoopbackHost(uri.Host);
-        if (probeHost is null)
+        var connectAddress = MapToLoopbackAddress(listener.Host, wildcard);
+        if (connectAddress is null)
         {
             return false;
         }
 
-        healthUri = new UriBuilder(Uri.UriSchemeHttp, probeHost, uri.Port, HealthPath).Uri;
-        // Gate the generated probe through the same rule the health diagnostics and the
-        // update helper use; loopback aliases such as 127.0.0.2 are not verifiable there.
-        return IsProbeableLoopbackUri(healthUri.ToString());
+        // Keep a configured DNS name for HTTPS SNI/certificate validation. HTTP probes
+        // use localhost so no listener hostname ever triggers an external DNS request.
+        var requestUriHost = wildcard
+            ? "localhost"
+            : listener.Scheme == Uri.UriSchemeHttps
+            && !IPAddress.TryParse(listener.Host.Trim('[', ']'), out _)
+                ? listener.Host
+                : connectAddress;
+        var healthUri = new UriBuilder(listener.Scheme, requestUriHost, listener.Port, HealthPath).Uri;
+        target = new WebHealthProbeTarget(healthUri, connectAddress, DiagnosticRequestHost);
+        return true;
     }
 
-    private static string? MapToLoopbackHost(string host)
+    private static string? MapToLoopbackAddress(string host, bool wildcard)
     {
-        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        if (wildcard)
         {
-            // Keep the configured name: resolving "localhost" covers both families and
-            // avoids forcing a configured name onto one IPv4 literal.
-            return "localhost";
+            return "127.0.0.1";
         }
 
-        // System.Uri keeps the brackets around IPv6 literals.
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return IPAddress.Loopback.ToString();
+        }
+
         var literal = host.Trim('[', ']');
         if (!IPAddress.TryParse(literal, out var address))
         {
-            // Kestrel binds a host name that is not "localhost" as a wildcard, which
-            // includes both loopback addresses where the platform provides them.
-            return "localhost";
+            // A Kestrel DNS host is a wildcard bind. The original name is retained only
+            // in the HTTPS URI; the TCP connection itself is explicitly loopback.
+            return "127.0.0.1";
         }
 
         if (address.Equals(IPAddress.Any))
@@ -116,6 +156,8 @@ public static class WebProbeUriResolver
             return IPAddress.IPv6Loopback.ToString();
         }
 
-        return IPAddress.IsLoopback(address) ? literal : null;
+        return address.Equals(IPAddress.Loopback) || address.Equals(IPAddress.IPv6Loopback)
+            ? address.ToString()
+            : null;
     }
 }

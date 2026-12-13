@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using v2rayN.WebAPI.Api;
@@ -89,9 +91,9 @@ internal static class Program
                 Args = launchOptions.HostArguments,
                 ContentRootPath = AppContext.BaseDirectory,
             }).Configuration;
-            var stopHealthUri = GetLauncherHealthUri(stopConfiguration);
-            var stopper = new WebStopper(new HttpWebHealthProbe(), new LinuxProcessSignalSender());
-            var result = await stopper.StopAsync(GetInstanceLockPath(), stopHealthUri);
+            var stopHealthTarget = GetLauncherHealthProbeTarget(stopConfiguration);
+            var stopper = new WebStopper(new WebHealthProbe(), new LinuxProcessSignalSender());
+            var result = await stopper.StopAsync(GetInstanceLockPath(), stopHealthTarget);
             Console.Out.WriteLine(LauncherMessages.StopMessage(result, GetLauncherLocale(), stopper.LastObservedShutdownStage));
             return result is WebStopResult.NotRunning or WebStopResult.Stopped ? 0 : 1;
         }
@@ -136,6 +138,21 @@ internal static class Program
             return 1;
         }
 
+        X509Certificate2? automaticHttpsCertificate;
+        try
+        {
+            automaticHttpsCertificate = WebTlsCertificateProvider.ConfigureAutomaticCertificate(
+                builder,
+                Utils.StartupPath());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or CryptographicException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"Could not prepare the WebAPI HTTPS certificate: {exception.Message}");
+            return 1;
+        }
+        using var automaticHttpsCertificateLifetime = automaticHttpsCertificate;
+
         WebUiBasicAuthPolicy basicAuth;
         try
         {
@@ -173,14 +190,14 @@ internal static class Program
                 return 1;
             }
 
-            var healthUri = GetLauncherHealthUri(builder.Configuration);
-            if (healthUri is null)
+            var healthTarget = GetLauncherHealthProbeTarget(builder.Configuration);
+            if (healthTarget is null)
             {
                 Console.Error.WriteLine(LauncherMessages.StartUnprobeable(GetLauncherLocale()));
                 return 1;
             }
 
-            var launcher = new WebLauncher(new HttpWebHealthProbe(), GetLauncherLocale());
+            var launcher = new WebLauncher(new WebHealthProbe(), GetLauncherLocale());
             var processPath = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(processPath))
             {
@@ -193,7 +210,7 @@ internal static class Program
                 processPath,
                 launchOptions.HostArguments,
                 lockPath,
-                healthUri);
+                healthTarget);
         }
 
         if (launchOptions.Mode == WebLaunchMode.BackgroundChild)
@@ -243,12 +260,12 @@ internal static class Program
             }
 
             var coordinator = new NativeWebRestartCoordinator(
-                new HttpWebHealthProbe(),
+                new WebHealthProbe(),
                 new NativeReplacementProcessStarter(),
                 new FileWebInstanceOwnershipProbe());
             var handoff = await coordinator.StartReplacementAfterOwnerReleaseAsync(
                 GetInstanceLockPath(),
-                replacement.HealthUri,
+                replacement.HealthTarget,
                 replacement.Command,
                 expectedCoreRunning: replacement.CoreWasRunning);
             WriteNativeRestartDiagnostic(handoff.Message, handoff.Success, handoff.ReplacementProcessId);
@@ -381,10 +398,10 @@ internal static class Program
 
         if (showForegroundPrompt)
         {
-            var healthUri = GetLauncherHealthUri(builder.Configuration);
-            if (healthUri is not null)
+            var healthTarget = GetLauncherHealthProbeTarget(builder.Configuration);
+            if (healthTarget is not null)
             {
-                var displayUri = healthUri.ToString();
+                var displayUri = healthTarget.HealthUri.ToString();
                 app.Lifetime.ApplicationStarted.Register(() =>
                     Console.Out.WriteLine(LauncherMessages.ForegroundStarted(displayUri, GetLauncherLocale())));
             }
@@ -445,12 +462,19 @@ internal static class Program
     private static string GetInstanceLockPath() =>
         Path.Combine(Utils.StartupPath(), "v2rayN.WebAPI.instance.lock");
 
-    internal static Uri? GetLauncherHealthUri(IConfiguration configuration)
+    internal static WebHealthProbeTarget? GetLauncherHealthProbeTarget(
+        IConfiguration configuration,
+        string? certificateDataDirectory = null,
+        string? contentRootPath = null)
     {
-        // Never guess a loopback address or port: a probe that does not match the
-        // configured listeners would verify (or stop) the wrong process.
-        return WebProbeUriResolver.TryResolve(configuration, out var endpoints)
-            ? endpoints.HealthUri
+        // Never guess an address, port or TLS identity: a probe that does not match the
+        // configured listener would verify (or stop) the wrong process.
+        return WebProbeUriResolver.TryResolve(
+                configuration,
+                out var endpoints,
+                certificateDataDirectory,
+                contentRootPath)
+            ? endpoints.HealthProbeTarget
             : null;
     }
 

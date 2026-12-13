@@ -1,11 +1,16 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using v2rayN.WebAPI.Security;
 
 namespace v2rayN.WebAPI.Launcher;
 
 public interface IWebHealthProbe
 {
-    Task<WebHealthProbeResult> ProbeAsync(Uri healthUri, CancellationToken cancellationToken);
+    Task<WebHealthProbeResult> ProbeAsync(WebHealthProbeTarget target, CancellationToken cancellationToken);
 }
 
 public sealed record WebHealthProbeResult(
@@ -43,22 +48,29 @@ internal static class ExecutableLocator
     }
 }
 
-public sealed class HttpWebHealthProbe : IWebHealthProbe
+public sealed class WebHealthProbe : IWebHealthProbe
 {
-    private readonly HttpClient _client = new(new SocketsHttpHandler
-    {
-        ConnectTimeout = TimeSpan.FromMilliseconds(500),
-        UseProxy = false,
-    })
-    {
-        Timeout = TimeSpan.FromSeconds(1),
-    };
+    private readonly ConcurrentDictionary<WebHealthProbeTarget, HttpClient> _clients = new();
 
-    public async Task<WebHealthProbeResult> ProbeAsync(Uri healthUri, CancellationToken cancellationToken)
+    public async Task<WebHealthProbeResult> ProbeAsync(
+        WebHealthProbeTarget target,
+        CancellationToken cancellationToken)
     {
+        if (!WebProbeUriResolver.IsProbeableTarget(target))
+        {
+            return new WebHealthProbeResult(false, null);
+        }
+
         try
         {
-            using var response = await _client.GetAsync(healthUri, cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get, target.HealthUri)
+            {
+                Version = HttpVersion.Version11,
+                VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            };
+            request.Headers.Host = target.RequestHost;
+            using var response = await _clients.GetOrAdd(target, CreateClient)
+                .SendAsync(request, cancellationToken);
             var instanceProcessId = response.Headers.TryGetValues("X-v2rayn-WebAPI-instance-pid", out var values)
                 && int.TryParse(values.FirstOrDefault(), out var parsedProcessId)
                     ? parsedProcessId
@@ -90,13 +102,61 @@ public sealed class HttpWebHealthProbe : IWebHealthProbe
             return new WebHealthProbeResult(false, null);
         }
     }
+
+    private static HttpClient CreateClient(WebHealthProbeTarget target)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromMilliseconds(500),
+            UseProxy = false,
+            ConnectCallback = (context, cancellationToken) => ConnectToLoopbackAsync(
+                target.ConnectAddress,
+                context.DnsEndPoint.Port,
+                cancellationToken),
+        };
+        if (target.HealthUri.Scheme == Uri.UriSchemeHttps)
+        {
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
+                WebTlsCertificateProvider.IsValidPinnedCertificate(
+                    certificate,
+                    target.CertificateSha256,
+                    errors);
+        }
+
+        return new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(1),
+        };
+    }
+
+    private static async ValueTask<Stream> ConnectToLoopbackAsync(
+        string address,
+        int port,
+        CancellationToken cancellationToken)
+    {
+        var ipAddress = IPAddress.Parse(address);
+        var socket = new Socket(ipAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+        {
+            NoDelay = true,
+        };
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(ipAddress, port), cancellationToken);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
 }
 
 public static class ExistingInstanceHandler
 {
     public static async Task<ExistingInstanceResult> TryReuseAsync(
         string lockPath,
-        Uri healthUri,
+        WebHealthProbeTarget healthTarget,
         IWebHealthProbe healthProbe,
         TimeSpan waitTimeout,
         CancellationToken cancellationToken = default)
@@ -111,7 +171,7 @@ public static class ExistingInstanceHandler
         do
         {
             var ownerProcessId = WebInstanceLock.ReadOwnerProcessId(lockPath);
-            var health = await healthProbe.ProbeAsync(healthUri, cancellationToken);
+            var health = await healthProbe.ProbeAsync(healthTarget, cancellationToken);
             if (health.IsHealthy && ownerProcessId.HasValue && health.InstanceProcessId == ownerProcessId)
             {
                 return new ExistingInstanceResult(true);
@@ -151,7 +211,7 @@ public sealed class WebLauncher
         string executablePath,
         string[] hostArguments,
         string instanceLockPath,
-        Uri healthUri,
+        WebHealthProbeTarget healthTarget,
         CancellationToken cancellationToken = default)
     {
         var commandLine = Environment.GetCommandLineArgs();
@@ -160,14 +220,14 @@ public sealed class WebLauncher
         {
             var existing = await ExistingInstanceHandler.TryReuseAsync(
                     instanceLockPath,
-                    healthUri,
+                    healthTarget,
                     _healthProbe,
                     StartupTimeout,
                     cancellationToken);
             if (existing.Existing)
             {
                 Print(LauncherMessages.AlreadyRunning(
-                    healthUri.ToString(),
+                    healthTarget.HealthUri.ToString(),
                     launcherCommand,
                     _locale));
                 return 0;
@@ -192,7 +252,7 @@ public sealed class WebLauncher
             var ownerProcessId = WebInstanceLock.ReadOwnerProcessId(instanceLockPath);
             var lockHeld = WebInstanceLock.IsHeld(instanceLockPath);
             var health = lockHeld
-                ? await _healthProbe.ProbeAsync(healthUri, cancellationToken)
+                ? await _healthProbe.ProbeAsync(healthTarget, cancellationToken)
                 : new WebHealthProbeResult(false, null);
             if (lockHeld && ownerProcessId.HasValue
                 && health.IsHealthy && health.InstanceProcessId == ownerProcessId)
@@ -200,14 +260,14 @@ public sealed class WebLauncher
                 if (ownerProcessId.Value == child.Id)
                 {
                     Print(LauncherMessages.Started(
-                        healthUri.ToString(),
+                        healthTarget.HealthUri.ToString(),
                         launcherCommand,
                         _locale));
                     return 0;
                 }
 
                 Print(LauncherMessages.AlreadyRunning(
-                    healthUri.ToString(),
+                    healthTarget.HealthUri.ToString(),
                     launcherCommand,
                     _locale));
                 return 0;
@@ -220,7 +280,7 @@ public sealed class WebLauncher
                     && health.IsHealthy && health.InstanceProcessId == ownerProcessId)
                 {
                     Print(LauncherMessages.AlreadyRunning(
-                        healthUri.ToString(),
+                        healthTarget.HealthUri.ToString(),
                         launcherCommand,
                         _locale));
                     return 0;

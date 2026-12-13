@@ -436,20 +436,20 @@ public sealed partial class V2rayRuntime
         var progressPath = Utils.GetTempPath(WebUpdateProgressFile);
         var planPath = Utils.GetTempPath($"web-update-plan-{Guid.NewGuid():N}.json");
         var hostArguments = GetCurrentHostArguments();
-        // Never stop the current instance before its listener configuration has a
-        // loopback HTTP probe: the detached helper verifies the replacement (and its
-        // rollback) through that exact endpoint.
-        if (!WebProbeUriResolver.TryResolve(_configuration, out var probeEndpoints))
+        // Never stop the current instance before its listener has a verifiable local
+        // health target: the helper uses the same protocol and TLS identity for the
+        // replacement and any recovery attempt.
+        if (!WebProbeUriResolver.TryResolve(_configuration, out var probeEndpoints, Utils.StartupPath()))
         {
             throw new InvalidOperationException(
-                "The current listener configuration has no loopback HTTP health endpoint, so the update cannot be verified safely.");
+                "The current listener configuration has no verifiable local health endpoint, so the update cannot be verified safely.");
         }
         var plan = new NativeWebUpdatePlan(
             stage.InstallDirectory,
             stage.CandidateDirectory,
             stage.BackupDirectory,
             Path.Combine(Utils.StartupPath(), "v2rayN.WebAPI.instance.lock"),
-            probeEndpoints.HealthUri.ToString(),
+            probeEndpoints.HealthProbeTarget,
             hostArguments,
             stage.Manifest.Version,
             stage.Manifest.Commit,
@@ -599,10 +599,10 @@ public sealed partial class V2rayRuntime
 
     internal string? GetWebUpdateRuntimeInstallReason()
     {
-        if (!WebProbeUriResolver.TryResolve(_configuration, out _))
+        if (!WebProbeUriResolver.TryResolve(_configuration, out _, Utils.StartupPath()))
         {
             // The update helper verifies both the replacement and its rollback through
-            // the loopback health endpoint; an unprobeable listener would strand the
+            // the configured local health endpoint; an unprobeable listener would strand the
             // service, so installing is refused before anything is stopped.
             return "maintenance.webUpdateProbeUnavailable";
         }

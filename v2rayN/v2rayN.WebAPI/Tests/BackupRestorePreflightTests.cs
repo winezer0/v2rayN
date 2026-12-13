@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Builder;
 using v2rayN.WebAPI.Contracts;
 using v2rayN.WebAPI.Launcher;
+using v2rayN.WebAPI.Security;
 using v2rayN.WebAPI.Services;
 
 namespace v2rayN.WebAPI.Tests;
@@ -84,7 +86,7 @@ public class BackupRestorePreflightTests
 
         await preflight.Allowed.Should().BeTrue();
         await preflight.Owner.Should().BeEqualTo(WebLifecycleOwner.NativeProcess);
-        await preflight.Replacement!.HealthUri.ToString().Should().BeEqualTo("http://localhost:5080/api/health");
+        await preflight.Replacement!.HealthTarget.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5080/api/health");
         await preflight.Replacement.Command.CreateNoWindow.Should().BeTrue();
         await preflight.Replacement.Command.LauncherPath.Should().BeEqualTo(Path.GetFullPath(@"C:\WebAPI\v2rayN.WebAPI.exe"));
         await preflight.Replacement.Command.Arguments.SequenceEqual([
@@ -93,6 +95,41 @@ public class BackupRestorePreflightTests
             "http://localhost:5080",
         ]).Should().BeTrue();
         await preflight.Replacement.Command.ToProcessStartInfo().UseShellExecute.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task NativeHttpsOnlyRestorePreflightAcceptsThePersistentPinnedCertificate()
+    {
+        using var directory = new TemporaryDirectory();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = [],
+            ContentRootPath = AppContext.BaseDirectory,
+            EnvironmentName = "Production",
+        });
+        builder.Configuration["urls"] = "https://127.0.0.1:5443";
+        using var certificate = WebTlsCertificateProvider.ConfigureAutomaticCertificate(builder, directory.Path);
+
+        var preflight = NativeWebRestorePreflight.Evaluate(
+            builder.Configuration,
+            isLinux: true,
+            isWindows: false,
+            externalSupervisor: false,
+            containerEnvironment: false,
+            setsidPath: "/usr/bin/setsid",
+            processPath: "/opt/v2rayN.WebAPI",
+            managedEntryPoint: null,
+            hostArguments: [],
+            fileExists: _ => true,
+            isUnixExecutable: _ => true,
+            certificateDataDirectory: directory.Path,
+            contentRootPath: AppContext.BaseDirectory);
+
+        await preflight.Allowed.Should().BeTrue();
+        await preflight.Replacement!.HealthTarget.HealthUri.ToString()
+            .Should().BeEqualTo("https://127.0.0.1:5443/api/health");
+        await preflight.Replacement.HealthTarget.CertificateSha256
+            .Should().BeEqualTo(WebTlsCertificateProvider.GetSha256(certificate!));
     }
 
     [Test]

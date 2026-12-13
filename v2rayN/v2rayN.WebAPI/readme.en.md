@@ -45,6 +45,26 @@ Management Key setup through the loopback WebUI as before. A native local instal
 `V2RAYN_WEB_API_KEY` empty only when **all** listeners are loopback (`127.0.0.1`, `localhost`, or
 `[::1]`).
 
+For direct HTTPS access, configure a listener such as `https://0.0.0.0:5443` or an HTTPS
+endpoint under `Kestrel:Endpoints`. If an effective HTTPS endpoint has no certificate configured,
+WebAPI generates a self-signed certificate on first start and stores it at
+`WebAPIData/webapi-https.pfx` under the install data directory. On Linux, the directory and
+private key file are restricted to `0700` and `0600`. The certificate persists across restarts,
+self-updates, and restores; enabling HTTPS does not add an HTTP listener. Browsers will warn that
+the self-signed certificate is not trusted. Trust that certificate on your client or configure a
+certificate of your own to remove the warning. To configure a PFX explicitly:
+
+```dotenv
+V2RAYN_WEB_API_KEY=set-a-strong-management-key
+Kestrel__Endpoints__Https__Url=https://0.0.0.0:5443
+Kestrel__Endpoints__Https__Certificate__Path=/path/to/webapi.pfx
+Kestrel__Endpoints__Https__Certificate__Password=certificate-password
+```
+
+Background start/stop, self-update, and restore verify the local instance over the configured
+protocol using the same certificate identity. These lifecycle operations do not require an
+additional HTTP health port. A non-loopback listener still requires `V2RAYN_WEB_API_KEY`.
+
 On Windows, extract a full-install ZIP, copy `.env.example` to `.env`, then start the executable in
 that directory:
 
@@ -65,8 +85,8 @@ The check uses the effective ASP.NET Core configuration, including `ASPNETCORE_U
 command-line `--urls`, `ASPNETCORE_HTTP_PORTS` / `ASPNETCORE_HTTPS_PORTS` (wildcard bindings),
 and `Kestrel:Endpoints`, respecting their precedence. With multiple URLs, one non-loopback
 listener is enough to require a Key; request Host headers never determine exposure.
-For remote access, set a Key before selecting e.g. `ASPNETCORE_URLS=http://0.0.0.0:5080`.
-Protect it with a firewall/VPN or an HTTPS reverse proxy; do not expose it directly to the Internet.
+For remote access, set a Key first and protect the service with HTTPS and a firewall/VPN or a
+same-origin reverse proxy; do not expose it directly to the Internet.
 
 `GET /api/health` is a non-sensitive health probe. After authentication, `GET /api/status`
 reports the running Backend version, commit, runtime identifier, and runtime capability fields.

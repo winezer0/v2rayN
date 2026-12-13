@@ -175,7 +175,7 @@ public class WebLauncherTests
         {
             var result = await ExistingInstanceHandler.TryReuseAsync(
                 lockPath,
-                new Uri("http://127.0.0.1:5080/api/health"),
+                HttpHealthTarget("http://127.0.0.1:5080/api/health"),
                 new FakeHealthProbe(true, WebInstanceLock.ReadOwnerProcessId(lockPath)),
                 TimeSpan.FromSeconds(1));
 
@@ -202,7 +202,7 @@ public class WebLauncherTests
             {
                 await ExistingInstanceHandler.TryReuseAsync(
                     lockPath,
-                    new Uri("http://127.0.0.1:5080/api/health"),
+                    HttpHealthTarget("http://127.0.0.1:5080/api/health"),
                     new FakeHealthProbe(true, expectedOwner + 1),
                     TimeSpan.FromMilliseconds(50));
             }
@@ -229,7 +229,7 @@ public class WebLauncherTests
 
         var result = await ExistingInstanceHandler.TryReuseAsync(
             lockPath,
-            new Uri("http://127.0.0.1:5080/api/health"),
+            HttpHealthTarget("http://127.0.0.1:5080/api/health"),
             new FakeHealthProbe(false),
             TimeSpan.FromMilliseconds(100));
 
@@ -252,7 +252,7 @@ public class WebLauncherTests
         var signals = new FakeSignalSender();
         var stopper = new WebStopper(new FakeHealthProbe(true, FakeOwnerProcessId), signals);
 
-        var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+        var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
         await result.Should().BeEqualTo(WebStopResult.NotRunning);
         await (signals.ProcessIds.Count == 0).Should().BeTrue();
@@ -283,7 +283,7 @@ public class WebLauncherTests
                 stopTimeout: TimeSpan.FromMilliseconds(500),
                 pollInterval: TimeSpan.FromMilliseconds(10));
 
-            var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+            var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
             await result.Should().BeEqualTo(WebStopResult.Stopped);
             await signals.ProcessIds.SequenceEqual([FakeOwnerProcessId]).Should().BeTrue();
@@ -316,7 +316,7 @@ public class WebLauncherTests
             signals.OnSignal = processId => _ = ReleaseLockAfterDelayAsync(heldLock, health);
             var stopper = new WebStopper(health, signals, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(10));
 
-            var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+            var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
             await result.Should().BeEqualTo(WebStopResult.CoreProcessStillRunning);
             await signals.ProcessIds.SequenceEqual([FakeOwnerProcessId]).Should().BeTrue();
@@ -337,7 +337,7 @@ public class WebLauncherTests
         var signals = new FakeSignalSender();
         var stopper = new WebStopper(new FakeHealthProbe(true, OtherProcessId), signals);
 
-        var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+        var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
         await result.Should().BeEqualTo(WebStopResult.IdentityUnverified);
         await (signals.ProcessIds.Count == 0).Should().BeTrue();
@@ -357,7 +357,7 @@ public class WebLauncherTests
         var signals = new FakeSignalSender();
         var stopper = new WebStopper(new FakeHealthProbe(false, FakeOwnerProcessId), signals);
 
-        var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+        var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
         await result.Should().BeEqualTo(WebStopResult.IdentityUnverified);
         await (signals.ProcessIds.Count == 0).Should().BeTrue();
@@ -377,13 +377,13 @@ public class WebLauncherTests
         var signals = new FakeSignalSender();
         var stopper = new WebStopper(new FakeHealthProbe(true, FakeOwnerProcessId), signals);
 
-        var result = await stopper.StopAsync(lockPath, healthUri: null);
+        var result = await stopper.StopAsync(lockPath, healthTarget: null);
 
         await result.Should().BeEqualTo(WebStopResult.ProbeUnavailable);
         await (signals.ProcessIds.Count == 0).Should().BeTrue();
 
         var notRunning = await stopper.StopAsync(
-            Path.Combine(directory.Path, "missing-instance.lock"), healthUri: null);
+            Path.Combine(directory.Path, "missing-instance.lock"), healthTarget: null);
         await notRunning.Should().BeEqualTo(WebStopResult.NotRunning);
     }
 
@@ -405,7 +405,7 @@ public class WebLauncherTests
             stopTimeout: TimeSpan.FromMilliseconds(60),
             pollInterval: TimeSpan.FromMilliseconds(5));
 
-        var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+        var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
         await result.Should().BeEqualTo(WebStopResult.TimedOut);
         await signals.ProcessIds.SequenceEqual([FakeOwnerProcessId]).Should().BeTrue();
@@ -431,7 +431,7 @@ public class WebLauncherTests
             stopTimeout: TimeSpan.FromMilliseconds(60),
             pollInterval: TimeSpan.FromMilliseconds(5));
 
-        var result = await stopper.StopAsync(lockPath, new Uri("http://127.0.0.1:5080/api/health"));
+        var result = await stopper.StopAsync(lockPath, HttpHealthTarget("http://127.0.0.1:5080/api/health"));
 
         await result.Should().BeEqualTo(WebStopResult.TimedOut);
         await (stopper.LastObservedShutdownStage == "Core stop").Should().BeTrue();
@@ -491,11 +491,11 @@ public class WebLauncherTests
         await LauncherMessages.StopMessage(WebStopResult.CoreProcessStillRunning, LauncherLocale.SimplifiedChinese)
             .Contains("Core", StringComparison.Ordinal).Should().BeTrue();
         await LauncherMessages.StopMessage(WebStopResult.ProbeUnavailable, LauncherLocale.English)
-            .Contains("loopback HTTP health endpoint", StringComparison.Ordinal).Should().BeTrue();
+            .Contains("verifiable local health endpoint", StringComparison.Ordinal).Should().BeTrue();
         await LauncherMessages.StopMessage(WebStopResult.ProbeUnavailable, LauncherLocale.SimplifiedChinese)
-            .Contains("回环 HTTP 健康端点", StringComparison.Ordinal).Should().BeTrue();
+            .Contains("HTTP", StringComparison.Ordinal).Should().BeFalse();
         await LauncherMessages.StopMessage(WebStopResult.ProbeUnavailable, LauncherLocale.TraditionalChinese)
-            .Contains("回送 HTTP 健康端點", StringComparison.Ordinal).Should().BeTrue();
+            .Contains("HTTP", StringComparison.Ordinal).Should().BeFalse();
         await LauncherMessages.StartUnprobeable(LauncherLocale.English)
             .Contains("--foreground", StringComparison.Ordinal).Should().BeTrue();
         if (OperatingSystem.IsLinux())
@@ -515,6 +515,12 @@ public class WebLauncherTests
         return heldLock!;
     }
 
+    private static WebHealthProbeTarget HttpHealthTarget(string value)
+    {
+        var uri = new Uri(value);
+        return new WebHealthProbeTarget(uri, uri.Host.Trim('[', ']'), "localhost");
+    }
+
     private static async Task ReleaseLockAfterDelayAsync(WebInstanceLock heldLock, FakeHealthProbe health)
     {
         await Task.Delay(40);
@@ -531,7 +537,7 @@ public class WebLauncherTests
 
         public int ProbeCount { get; private set; }
 
-        public Task<WebHealthProbeResult> ProbeAsync(Uri healthUri, CancellationToken cancellationToken) =>
+        public Task<WebHealthProbeResult> ProbeAsync(WebHealthProbeTarget target, CancellationToken cancellationToken) =>
             RecordProbe();
 
         public void SetResult(bool isHealthy, int? instanceProcessId, int[]? coreProcessIds = null)

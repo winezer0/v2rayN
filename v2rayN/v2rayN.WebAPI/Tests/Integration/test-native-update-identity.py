@@ -99,7 +99,13 @@ def run_scenario(root, previous, candidate, rollback, reject_invalid=False, list
         plan_path = temps / "identity-update-plan.json"
         plan_path.write_text(json.dumps({
             "installDirectory": str(install), "candidateDirectory": str(staged), "backupDirectory": str(backup),
-            "instanceLockPath": str(scope / (NAME + ".instance.lock")), "healthUri": url + "/api/health",
+            "instanceLockPath": str(scope / (NAME + ".instance.lock")),
+            "healthTarget": {
+                "healthUri": url + "/api/health",
+                "connectAddress": "::1" if ":" in listen_host else "127.0.0.1",
+                "requestHost": "localhost",
+                "certificateSha256": None,
+            },
             "hostArguments": ["--urls", url], "expectedVersion": after["version"], "expectedCommit": after["commit"],
             "rid": after["rid"], "previousVersion": before["version"],
             "runtimeIntentPath": str(intent), "progressPath": str(progress), "coreWasRunning": False,
@@ -260,7 +266,7 @@ def run_refusal_scenario(root, previous, host, label):
             env={**env, "LC_ALL": "C", "LANG": "C"},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=40)
         assert stop.returncode != 0, stop.stdout
-        assert b"loopback HTTP health endpoint" in stop.stdout, stop.stdout
+        assert b"health endpoint" in stop.stdout, stop.stdout
         assert owner.poll() is None, "an unprobeable --stop must not stop the current instance"
 
         assert owner.poll() is None, "the refused update must not stop the current instance"

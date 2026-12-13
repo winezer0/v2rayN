@@ -151,7 +151,10 @@ public class NativeWebUpdateFileSwapTests
             candidate,
             backup,
             Path.Combine(root, "instance.lock"),
-            "http://127.0.0.1:5080/api/health",
+            new WebHealthProbeTarget(
+                new Uri("http://127.0.0.1:5080/api/health"),
+                "127.0.0.1",
+                "localhost"),
             [],
             "7.25.2-web.2",
             "new-commit",

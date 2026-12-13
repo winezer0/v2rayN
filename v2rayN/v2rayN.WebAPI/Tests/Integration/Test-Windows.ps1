@@ -594,7 +594,12 @@ function Invoke-UpdateScenario([bool]$ExpectRollback) {
             candidateDirectory = $candidate
             backupDirectory = $backup
             instanceLockPath = (Join-Path $install 'v2rayN.WebAPI.instance.lock')
-            healthUri = "$url/api/health"
+            healthTarget = @{
+                healthUri = "$url/api/health"
+                connectAddress = '127.0.0.1'
+                requestHost = 'localhost'
+                certificateSha256 = $null
+            }
             hostArguments = @('--urls', $url)
             expectedVersion = $expectedVersion
             expectedCommit = $candidateAppIdentity.commit

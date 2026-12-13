@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using v2rayN.WebAPI.Launcher;
 using v2rayN.WebAPI.Security;
@@ -9,68 +10,73 @@ namespace v2rayN.WebAPI.Tests;
 public class WebProbeUriResolverTests
 {
     [Test]
-    [Arguments("http://127.0.0.1:5080", "http://127.0.0.1:5080/api/health")]
-    [Arguments("http://localhost:5080", "http://localhost:5080/api/health")]
-    [Arguments("http://[::1]:5080", "http://[::1]:5080/api/health")]
-    [Arguments("http://0.0.0.0:5080", "http://127.0.0.1:5080/api/health")]
-    [Arguments("http://[::]:5080", "http://[::1]:5080/api/health")]
-    [Arguments("http://127.0.0.2:5080", null)]
-    [Arguments("http://127.255.255.254:5080", null)]
-    [Arguments("http://*:5080", "http://localhost:5080/api/health")]
-    [Arguments("http://+:5080", "http://localhost:5080/api/health")]
-    [Arguments("http://nas:5080", "http://localhost:5080/api/health")]
-    [Arguments("https://127.0.0.1:5443", null)]
-    [Arguments("http://192.168.1.20:5080", null)]
-    [Arguments("http://[2001:db8::1]:5080", null)]
-    [Arguments("not-a-url", null)]
-    [Arguments("", null)]
-    public async Task EveryListenUrlMapsToItsMatchingLoopbackProbe(string listenUrl, string? expected)
+    [Arguments("http://127.0.0.1:5080", "http://127.0.0.1:5080/api/health", "127.0.0.1")]
+    [Arguments("http://localhost:5080", "http://127.0.0.1:5080/api/health", "127.0.0.1")]
+    [Arguments("http://[::1]:5080", "http://[::1]:5080/api/health", "::1")]
+    [Arguments("http://0.0.0.0:5080", "http://127.0.0.1:5080/api/health", "127.0.0.1")]
+    [Arguments("http://[::]:5080", "http://[::1]:5080/api/health", "::1")]
+    [Arguments("http://*:5080", "http://localhost:5080/api/health", "127.0.0.1")]
+    [Arguments("http://+:5080", "http://localhost:5080/api/health", "127.0.0.1")]
+    [Arguments("http://nas:5080", "http://127.0.0.1:5080/api/health", "127.0.0.1")]
+    [Arguments("https://127.0.0.1:5443", "https://127.0.0.1:5443/api/health", "127.0.0.1")]
+    [Arguments("https://[::1]:5443", "https://[::1]:5443/api/health", "::1")]
+    [Arguments("https://0.0.0.0:5443", "https://127.0.0.1:5443/api/health", "127.0.0.1")]
+    [Arguments("https://*:5443", "https://localhost:5443/api/health", "127.0.0.1")]
+    [Arguments("https://nas.example:5443", "https://nas.example:5443/api/health", "127.0.0.1")]
+    [Arguments("http://127.0.0.2:5080", null, null)]
+    [Arguments("http://127.255.255.254:5080", null, null)]
+    [Arguments("http://192.168.1.20:5080", null, null)]
+    [Arguments("https://[2001:db8::1]:5443", null, null)]
+    [Arguments("not-a-url", null, null)]
+    [Arguments("", null, null)]
+    public async Task ListenUrlsMapToLocalTargetsWithoutChangingTheConfiguredProtocol(
+        string listenUrl,
+        string? expectedUri,
+        string? expectedConnectAddress)
     {
-        var resolved = WebProbeUriResolver.TryCreateHealthUri(listenUrl, out var healthUri);
+        var resolved = WebProbeUriResolver.TryCreateTarget(listenUrl, out var target);
 
-        if (expected is null)
+        if (expectedUri is null)
         {
             await resolved.Should().BeFalse();
             return;
         }
 
         await resolved.Should().BeTrue();
-        await healthUri.ToString().Should().BeEqualTo(expected);
+        await target.HealthUri.ToString().Should().BeEqualTo(expectedUri);
+        await target.ConnectAddress.Should().BeEqualTo(expectedConnectAddress);
+        await target.RequestHost.Should().BeEqualTo("localhost");
     }
 
     [Test]
-    public async Task DefaultConfigurationResolvesToTheDefaultLoopbackProbe()
+    public async Task DefaultAndHttpConfigurationsKeepTheirExistingProbeBehavior()
     {
-        await WebProbeUriResolver.TryResolve(Config(), out var endpoints).Should().BeTrue();
-        await endpoints.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5080/api/health");
-    }
+        await WebProbeUriResolver.TryResolve(Config(), out var defaults).Should().BeTrue();
+        await defaults.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5080/api/health");
+        await defaults.HealthProbeTarget.ConnectAddress.Should().BeEqualTo("127.0.0.1");
 
-    [Test]
-    public async Task CustomPortsAndHttpPortsResolve()
-    {
         await WebProbeUriResolver.TryResolve(Config(("urls", "http://127.0.0.1:5090")), out var custom)
             .Should().BeTrue();
-        await custom.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5090/api/health");
+        await custom.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5090/api/health");
 
         await WebProbeUriResolver.TryResolve(Config(("http_ports", "6001")), out var ports).Should().BeTrue();
-        await ports.HealthUri.ToString().Should().BeEqualTo("http://localhost:6001/api/health");
+        await ports.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://localhost:6001/api/health");
     }
 
     [Test]
-    public async Task Ipv6OnlyAndMixedListenersPickAProbeableEndpoint()
+    public async Task Ipv6AndMixedListenersKeepTheSelectedSchemeAndNeverProbeAnAlias()
     {
         await WebProbeUriResolver.TryResolve(Config(("urls", "http://[::1]:5090")), out var ipv6).Should().BeTrue();
-        await ipv6.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5090/api/health");
+        await ipv6.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5090/api/health");
 
         await WebProbeUriResolver.TryResolve(
             Config(("urls", "http://192.168.1.20:5080;http://[::1]:5091")), out var mixed).Should().BeTrue();
-        await mixed.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5091/api/health");
+        await mixed.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5091/api/health");
 
-        // A loopback alias cannot be verified, so the resolver falls through to the
-        // next verifiable listener instead of producing an unverifiable probe.
         await WebProbeUriResolver.TryResolve(
-            Config(("urls", "http://127.0.0.2:5080;http://127.0.0.1:5092")), out var aliasMixed).Should().BeTrue();
-        await aliasMixed.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5092/api/health");
+            Config(("urls", "http://127.0.0.2:5080;http://127.0.0.1:5092")), out var aliasMixed)
+            .Should().BeTrue();
+        await aliasMixed.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5092/api/health");
     }
 
     [Test]
@@ -80,108 +86,98 @@ public class WebProbeUriResolverTests
             ("urls", "http://127.0.0.1:5080"),
             ("Kestrel:Endpoints:Http:Url", "http://[::1]:5081"));
         await WebProbeUriResolver.TryResolve(configuration, out var kestrel).Should().BeTrue();
-        await kestrel.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5081/api/health");
+        await kestrel.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5081/api/health");
 
         configuration["preferHostingUrls"] = "true";
         await WebProbeUriResolver.TryResolve(configuration, out var hosting).Should().BeTrue();
-        await hosting.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5080/api/health");
+        await hosting.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5080/api/health");
     }
 
     [Test]
-    public async Task HttpsOnlyListenersAreRefusedAndMixedListenersFallBackToHttp()
+    public async Task HttpsOnlyAndMixedListenersResolveWithPinnedCertificateAndNoHttpFallback()
     {
-        await WebProbeUriResolver.TryResolve(Config(("urls", "https://127.0.0.1:5443")), out _).Should().BeFalse();
-        await WebProbeUriResolver.TryResolve(Config(("https_ports", "5443")), out _).Should().BeFalse();
+        using var directory = new TemporaryDirectory();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = [],
+            ContentRootPath = AppContext.BaseDirectory,
+            EnvironmentName = "Production",
+        });
+        builder.Configuration["urls"] = "https://127.0.0.1:5443";
+        using var certificate = WebTlsCertificateProvider.ConfigureAutomaticCertificate(builder, directory.Path);
+        await (certificate is not null).Should().BeTrue();
 
         await WebProbeUriResolver.TryResolve(
-            Config(("urls", "https://[::1]:5443;http://0.0.0.0:5080")), out var mixed).Should().BeTrue();
-        await mixed.HealthUri.ToString().Should().BeEqualTo("http://127.0.0.1:5080/api/health");
+            builder.Configuration,
+            out var httpsOnly,
+            directory.Path,
+            AppContext.BaseDirectory).Should().BeTrue();
+        await httpsOnly.HealthProbeTarget.HealthUri.ToString().Should().BeEqualTo("https://127.0.0.1:5443/api/health");
+        await (httpsOnly.HealthProbeTarget.CertificateSha256 == WebTlsCertificateProvider.GetSha256(certificate!))
+            .Should().BeTrue();
+
+        builder.Configuration["urls"] = "https://127.0.0.1:5443;http://0.0.0.0:5080";
+        await WebProbeUriResolver.TryResolve(
+            builder.Configuration,
+            out var httpsFirst,
+            directory.Path,
+            AppContext.BaseDirectory).Should().BeTrue();
+        await httpsFirst.HealthProbeTarget.HealthUri.Scheme.Should().BeEqualTo(Uri.UriSchemeHttps);
+
+        builder.Configuration["urls"] = "http://0.0.0.0:5080;https://127.0.0.1:5443";
+        await WebProbeUriResolver.TryResolve(
+            builder.Configuration,
+            out var httpFirst,
+            directory.Path,
+            AppContext.BaseDirectory).Should().BeTrue();
+        await httpFirst.HealthProbeTarget.HealthUri.Scheme.Should().BeEqualTo(Uri.UriSchemeHttp);
     }
 
     [Test]
-    public async Task LauncherHealthUriFollowsTheSameResolutionAndNeverGuesses()
+    public async Task LauncherTargetUsesTheSameResolutionRules()
     {
-        var health = Program.GetLauncherHealthUri(Config(("urls", "http://[::1]:5090")));
-        await health!.ToString().Should().BeEqualTo("http://[::1]:5090/api/health");
+        var health = Program.GetLauncherHealthProbeTarget(Config(("urls", "http://[::1]:5090")));
+        await health!.HealthUri.ToString().Should().BeEqualTo("http://[::1]:5090/api/health");
 
-        // A configured localhost stays localhost instead of being rewritten to 127.0.0.1.
-        var localhostHealth = Program.GetLauncherHealthUri(Config(("urls", "http://localhost:5090")));
-        await localhostHealth!.ToString().Should().BeEqualTo("http://localhost:5090/api/health");
-
-        var unprobeable = Program.GetLauncherHealthUri(Config(("urls", "https://127.0.0.1:5443")));
-        await (unprobeable is null).Should().BeTrue();
+        var unavailable = Program.GetLauncherHealthProbeTarget(Config(("urls", "https://127.0.0.1:5443")));
+        await (unavailable is null).Should().BeTrue();
     }
 
     [Test]
-    [Arguments("http://127.0.0.1:5080/api/health", true)]
-    [Arguments("http://localhost:5080/api/health", true)]
-    [Arguments("http://[::1]:5080/api/health", true)]
-    [Arguments("https://[::1]:5443/api/health", false)]
-    [Arguments("http://0.0.0.0:5080/api/health", false)]
-    [Arguments("http://127.0.0.2:5080/api/health", false)]
-    [Arguments("http://192.168.1.20:5080/api/health", false)]
-    [Arguments("not-a-uri", false)]
-    public async Task UpdatePlansOnlyAcceptLoopbackHttpHealthUris(string healthUri, bool accepted)
+    [Arguments("http://127.0.0.1:5080/api/health", "127.0.0.1", null, true)]
+    [Arguments("https://localhost:5443/api/health", "127.0.0.1", null, false)]
+    [Arguments("https://localhost:5443/api/health", "127.0.0.1", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true)]
+    [Arguments("http://127.0.0.1:5080/other", "127.0.0.1", null, false)]
+    [Arguments("http://127.0.0.1:5080/api/health", "127.0.0.2", null, false)]
+    [Arguments("http://192.168.1.20:5080/api/health", "127.0.0.1", null, false)]
+    public async Task LifecycleTargetsRequireAHealthPathLoopbackConnectionAndTlsIdentity(
+        string uri,
+        string connectAddress,
+        string? certificateSha256,
+        bool expected)
     {
-        await WebProbeUriResolver.IsProbeableLoopbackUri(healthUri).Should().BeEqualTo(accepted);
+        var target = new WebHealthProbeTarget(new Uri(uri), connectAddress, "localhost", certificateSha256);
+        await WebProbeUriResolver.IsProbeableTarget(target).Should().BeEqualTo(expected);
     }
 
     [Test]
-    public async Task LoopbackAliasListenersCannotProduceAProbe()
+    public async Task HealthDiagnosticsAcceptTheLoopbackPeerAndLocalHostUsedForBothProtocols()
     {
-        foreach (var listenUrl in new[] { "http://127.0.0.2:5080", "http://127.1.2.3:5080", "http://127.255.255.254:5080" })
-        {
-            await WebProbeUriResolver.TryCreateHealthUri(listenUrl, out _).Should().BeFalse();
-            await WebProbeUriResolver.TryResolve(Config(("urls", listenUrl)), out _).Should().BeFalse();
-        }
-    }
-
-    [Test]
-    public async Task EveryProducedProbeUriSatisfiesTheSharedLoopbackRule()
-    {
-        foreach (var listenUrl in new[]
-        {
-            "http://127.0.0.1:5080", "http://localhost:5080", "http://[::1]:5080",
-            "http://0.0.0.0:5080", "http://[::]:5080", "http://*:5080", "http://+:5080",
-            "http://nas:5080",
-        })
-        {
-            await WebProbeUriResolver.TryCreateHealthUri(listenUrl, out var healthUri).Should().BeTrue();
-            await WebProbeUriResolver.IsProbeableLoopbackUri(healthUri.ToString()).Should().BeTrue();
-        }
-    }
-
-    [Test]
-    public async Task HealthDiagnosticsAndProbesShareTheSameAddressRule()
-    {
-        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Loopback, "127.0.0.1").Should().BeTrue();
         await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Loopback, "localhost").Should().BeTrue();
-        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.IPv6Loopback, "::1").Should().BeTrue();
-        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.IPv6Loopback, "[::1]").Should().BeTrue();
-        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Parse("192.168.1.20"), "127.0.0.1").Should().BeFalse();
+        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.IPv6Loopback, "localhost").Should().BeTrue();
+        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Parse("192.168.1.20"), "localhost").Should().BeFalse();
         await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Loopback, "192.168.1.20").Should().BeFalse();
-        await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Any, "localhost").Should().BeFalse();
-
-        // Every probe host the resolver can produce is accepted by the diagnostics rule.
-        foreach (var probeHost in new[] { "localhost", "127.0.0.1", "::1" })
-        {
-            await WebSetupAccessPolicy.IsLocalDiagnosticSource(IPAddress.Loopback, probeHost).Should().BeTrue();
-        }
     }
 
     [Test]
-    public async Task UnprobeableListenerConfigurationRefusesInstallWithAClearReason()
+    public async Task UpdateAndRestoreRemainUnavailableWhenHttpsCertificateIdentityCannotBeResolved()
     {
-        var unprobeable = new V2rayRuntime(null!, null!, Config(("urls", "https://127.0.0.1:5443")), null!, null!);
+        var configuration = Config(("urls", "https://127.0.0.1:5443"));
+        var unprobeable = new V2rayRuntime(null!, null!, configuration, null!, null!);
         await unprobeable.GetWebUpdateRuntimeInstallReason().Should().BeEqualTo("maintenance.webUpdateProbeUnavailable");
 
         var nonLoopback = new V2rayRuntime(null!, null!, Config(("urls", "http://192.168.1.20:5080")), null!, null!);
         await nonLoopback.GetWebUpdateRuntimeInstallReason().Should().BeEqualTo("maintenance.webUpdateProbeUnavailable");
-
-        // 127.0.0.2 is loopback for the OS but is not verifiable by the health
-        // diagnostics or the update helper, so installing must be refused up front.
-        var loopbackAlias = new V2rayRuntime(null!, null!, Config(("urls", "http://127.0.0.2:5080")), null!, null!);
-        await loopbackAlias.GetWebUpdateRuntimeInstallReason().Should().BeEqualTo("maintenance.webUpdateProbeUnavailable");
 
         var probeable = new V2rayRuntime(null!, null!, Config(("urls", "http://localhost:5080")), null!, null!);
         await (probeable.GetWebUpdateRuntimeInstallReason() is null).Should().BeTrue();
@@ -191,4 +187,17 @@ public class WebProbeUriResolverTests
         new ConfigurationBuilder()
             .AddInMemoryCollection(values.ToDictionary(item => item.Key, item => item.Value))
             .Build();
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public TemporaryDirectory()
+        {
+            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"v2rayn-WebAPI-tls-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(Path);
+        }
+
+        public string Path { get; }
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
 }

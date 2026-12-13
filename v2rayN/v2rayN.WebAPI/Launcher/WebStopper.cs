@@ -65,7 +65,7 @@ public sealed class WebStopper
 
     public async Task<WebStopResult> StopAsync(
         string lockPath,
-        Uri? healthUri,
+        WebHealthProbeTarget? healthTarget,
         CancellationToken cancellationToken = default)
     {
         if (!IsLockHeld(lockPath))
@@ -84,15 +84,15 @@ public sealed class WebStopper
             return WebStopResult.SupervisorManaged;
         }
 
-        // A null probe means the configured listeners have no loopback HTTP health
+        // A null probe means the configured listeners have no verifiable local health
         // endpoint; without it the owner identity cannot be confirmed, so no signal
         // may be sent.
-        if (healthUri is null)
+        if (healthTarget is null)
         {
             return WebStopResult.ProbeUnavailable;
         }
 
-        var health = await _healthProbe.ProbeAsync(healthUri, cancellationToken);
+        var health = await _healthProbe.ProbeAsync(healthTarget, cancellationToken);
         if (!health.IsHealthy || health.InstanceProcessId != ownerProcessId)
         {
             return WebStopResult.IdentityUnverified;
@@ -123,7 +123,7 @@ public sealed class WebStopper
 
             // Keep probing health while waiting, but only report completion once the
             // instance has released its lock (after host cleanup and service shutdown).
-            var currentHealth = await _healthProbe.ProbeAsync(healthUri, cancellationToken);
+            var currentHealth = await _healthProbe.ProbeAsync(healthTarget, cancellationToken);
             LastObservedShutdownStage = currentHealth.ShutdownStage ?? LastObservedShutdownStage;
             coreProcessIds.UnionWith(currentHealth.CoreProcessIds ?? []);
             var lockHeld = IsLockHeld(lockPath);

@@ -3,7 +3,7 @@ using v2rayN.WebAPI.Contracts;
 namespace v2rayN.WebAPI.Launcher;
 
 public sealed record NativeWebRestoreReplacement(
-    Uri HealthUri,
+    WebHealthProbeTarget HealthTarget,
     WebReplacementCommand Command,
     bool CoreWasRunning);
 
@@ -43,7 +43,9 @@ public static class NativeWebRestorePreflight
         IEnumerable<string> hostArguments,
         Func<string, bool>? fileExists = null,
         Func<string, bool>? isUnixExecutable = null,
-        bool coreWasRunning = false)
+        bool coreWasRunning = false,
+        string? certificateDataDirectory = null,
+        string? contentRootPath = null)
     {
         var lifecycle = WebLifecyclePlanner.Create(
             WebLifecycleAction.RestoreAndRestart,
@@ -55,7 +57,11 @@ public static class NativeWebRestorePreflight
             return new(true, lifecycle.Owner, null);
         }
 
-        if (!WebProbeUriResolver.TryResolve(configuration, out var endpoints))
+        if (!WebProbeUriResolver.TryResolve(
+                configuration,
+                out var endpoints,
+                certificateDataDirectory,
+                contentRootPath))
         {
             return Refused(
                 WebLifecycleOwner.NativeProcess,
@@ -124,7 +130,7 @@ public static class NativeWebRestorePreflight
         }
 
         return new(true, WebLifecycleOwner.NativeProcess,
-            new NativeWebRestoreReplacement(endpoints.HealthUri, command, coreWasRunning));
+            new NativeWebRestoreReplacement(endpoints.HealthProbeTarget, command, coreWasRunning));
     }
 
     private static NativeWebRestorePreflightResult Refused(
