@@ -269,6 +269,7 @@ internal static class Program
         // request lifecycle logs from recording that ticket as well.
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         builder.Services.AddSingleton<EventHub>();
+        builder.Services.AddSingleton<PublicIpLookup>();
         builder.Services.AddSingleton<LogBuffer>();
         builder.Services.AddSingleton<RuntimeOperationCoordinator>();
         builder.Services.AddSingleton<V2rayRuntime>();

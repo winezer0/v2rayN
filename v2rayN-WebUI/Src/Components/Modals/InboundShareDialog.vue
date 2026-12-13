@@ -15,6 +15,7 @@ const addresses = ref<{ interfaceName: string; address: string }[]>([])
 const listenAddress = ref('')
 const port = ref<number | null>(null)
 const busy = ref(false)
+const fetchingIp = ref(false)
 const url = ref('')
 const errorMessage = ref('')
 
@@ -46,6 +47,19 @@ async function generate() {
   finally { busy.value = false }
 }
 
+async function fetchPublicIp() {
+  if (busy.value) return
+  busy.value = true
+  fetchingIp.value = true
+  errorMessage.value = ''
+  try {
+    const result = await props.actions.getPublicIp()
+    address.value = result.address
+    url.value = ''
+  } catch (error) { showError(error) }
+  finally { busy.value = false; fetchingIp.value = false }
+}
+
 </script>
 
 <template>
@@ -55,7 +69,8 @@ async function generate() {
             <label>{{ t('settings.shadowsocksShareAddress') }}
               <input v-model="address" :disabled="busy" required maxlength="253" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" aria-describedby="inbound-share-address-hint" />
             </label>
-            <div v-if="addresses.length" class="share-address-options" role="group" :aria-label="t('settings.shadowsocksShareAddress')">
+            <div class="share-address-options" role="group" :aria-label="t('settings.shadowsocksShareAddress')">
+              <button class="button compact" type="button" :disabled="busy" :aria-busy="fetchingIp" @click="fetchPublicIp">{{ t(fetchingIp ? 'settings.publicIpLoading' : 'settings.getPublicIp') }}</button>
               <button v-for="item in addresses" :key="item.address" class="button compact" type="button" :disabled="busy" :aria-pressed="address === item.address" @click="address = item.address">{{ item.interfaceName }} · {{ item.address }}</button>
             </div>
             <small id="inbound-share-address-hint">{{ t('settings.shadowsocksShareAddressHint') }}</small>

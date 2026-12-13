@@ -46,6 +46,7 @@ LAN、NAS、无头环境、容器或 systemd 部署必须预先设置 `V2RAYN_WE
 新的额外混合监听默认启用认证；既有的显式关闭设置和旧监听行为会保留。两个混合监听都提供独立的随机用户名和密码按钮。随机值由浏览器加密随机数生成，只会修改尚未保存的草稿。额外混合监听端口未设置时，初始值为基础端口加一；更改基础端口不会自动更改既有额外端口，若端口冲突仍需手动修改。
 
 每个监听都有 Share 按钮，可使用统一的地址选择器、链接预览和二维码对话框。混合监听只导出 SOCKS5 链接。需要认证且不缓存的分享端点 `POST /api/settings/inbound/mixed/{kind}/share`（`local` 或 `additional-mixed`）和 `POST /api/settings/inbound/shadowsocks/share` 会按需使用已保存设置生成链接。对应的 `GET .../share-options` 端点会列出后端网络接口地址；NAT、容器或 WSL 后的客户端可能需要手动输入可访问的地址。
+新增的 `POST /api/settings/inbound/public-ip` 端点会查询服务端公网 IPv4。
 
 旧的 secondary-local 或 separate-LAN 设置会迁移且不改变端口。如果两者都启用，必须先选择保留哪个额外监听，Core 才能启动。
 

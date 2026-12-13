@@ -99,6 +99,7 @@ Mixed listeners export SOCKS5 links only. The authenticated, non-cacheable share
 `POST /api/settings/inbound/mixed/{kind}/share` (`local` or `additional-mixed`) and
 `POST /api/settings/inbound/shadowsocks/share` generate links from saved settings on demand.
 Their corresponding `GET .../share-options` endpoints list backend interface addresses;
+The `POST /api/settings/inbound/public-ip` endpoint retrieves the server public IPv4 address.
 clients behind NAT, containers or WSL may need a manually entered reachable address.
 Legacy secondary-local or separate-LAN settings migrate without moving ports. If both were
 enabled, settings require choosing which extra listener to retain before Core can start.

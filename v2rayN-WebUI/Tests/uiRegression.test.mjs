@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { createSourceHarness } from './helpers/loadSource.mjs'
 
 function services() {
@@ -199,6 +200,56 @@ test('web update checks do not continue with stale preferences when saving fails
   })
   await maintenance.maintenancePageActions.checkWebUpdate()
   assert.deepEqual(calls, ['/api/core-updates/settings'])
+})
+
+test('inbound share requests the backend public IPv4 and offers it before interface addresses', async () => {
+  const harness = createSourceHarness()
+  const { useSettings } = harness.loadSource('Src/Composables/useSettings.ts')
+  const calls = []
+  const settings = useSettings({
+    ...services(),
+    data: async (path, init) => { calls.push({ path, init }); return { address: '8.8.8.8' } },
+    coreTypes: harness.vue.ref([]),
+    runtimeStatus: harness.vue.ref(null),
+    routingForm: harness.vue.ref({}),
+    routingOptions: harness.vue.ref({}),
+  })
+
+  assert.deepEqual(await settings.settingsPageActions.getPublicIp(), { address: '8.8.8.8' })
+  assert.deepEqual(calls, [{ path: '/api/settings/inbound/public-ip', init: { method: 'POST' } }])
+
+  const dialog = await readFile(new URL('../Src/Components/Modals/InboundShareDialog.vue', import.meta.url), 'utf8')
+  const shortcuts = dialog.match(/<div class="share-address-options"[^>]*>([\s\S]*?)<\/div>/)?.[1]
+  assert.ok(shortcuts)
+  assert.ok(shortcuts.indexOf('@click="fetchPublicIp"') < shortcuts.indexOf('v-for="item in addresses"'))
+  assert.match(dialog, /share-address-options \{ display: flex; flex-wrap: wrap;/)
+  assert.doesNotMatch(dialog, /publicIpHint/)
+
+  let resolveLookup
+  let rejectLookup = false
+  const component = harness.loadSource('Src/Components/Modals/InboundShareDialog.vue').default
+  const state = component.setup({
+    actions: { getPublicIp: async () => {
+      if (rejectLookup) throw { messageKey: 'settings.publicIpFailed' }
+      return await new Promise(resolve => { resolveLookup = resolve })
+    } },
+    kind: 'local',
+  }, { emit() {}, expose() {} })
+  const pendingLookup = state.fetchPublicIp()
+  assert.equal(state.busy.value, true)
+  assert.equal(state.fetchingIp.value, true)
+  resolveLookup({ address: '8.8.8.8' })
+  await pendingLookup
+  assert.equal(state.address.value, '8.8.8.8')
+  assert.equal(state.busy.value, false)
+  assert.equal(state.url.value, '')
+
+  state.address.value = 'manual.example'
+  rejectLookup = true
+  await state.fetchPublicIp()
+  assert.equal(state.address.value, 'manual.example')
+  assert.equal(state.errorMessage.value, 'settings.publicIpFailed')
+  await harness.dispose()
 })
 
 test('non-JSON HTTP failures show the status and never use the success fallback', async (t) => {

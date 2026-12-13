@@ -148,6 +148,10 @@ export function useSettings(options: ApiServices & {
     return await options.data(inboundSharePath(kind) + '/share-options')
   }
 
+  async function getPublicIp() {
+    return await options.data('/api/settings/inbound/public-ip', { method: 'POST' })
+  }
+
   function selectMixedMigrationChoice(id: string) {
     const choice = settings.value.inbound?.mixedMigrationChoices?.find((item: Dict) => item.id === id)
     inboundForm.value.mixedMigrationChoice = id
@@ -180,5 +184,5 @@ export function useSettings(options: ApiServices & {
     speedForm.value = {}
   }
 
-  return { settings, inboundForm, coreForm, appForm, speedForm, loadSettings, settingsPageState, reset, settingsPageActions: { saveInbound, saveCoreSettings, saveAppSettings, saveSpeedSettings, saveCoreTypes, saveAllSettings, toggleDestOverride, selectMixedMigrationChoice, getInboundShareOptions, generateInboundShare } }
+  return { settings, inboundForm, coreForm, appForm, speedForm, loadSettings, settingsPageState, reset, settingsPageActions: { saveInbound, saveCoreSettings, saveAppSettings, saveSpeedSettings, saveCoreTypes, saveAllSettings, toggleDestOverride, selectMixedMigrationChoice, getInboundShareOptions, getPublicIp, generateInboundShare } }
 }

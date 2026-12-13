@@ -134,8 +134,19 @@ public static class WebApiEndpoints
         app.MapPost("/api/latency/stop", (V2rayRuntime runtime) => ApiReplies.Operation(runtime.StopLatencyTests()));
     }
 
+    internal static async Task<IResult> GetPublicIpAsync(
+        PublicIpLookup lookup, HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var address = await lookup.GetAsync(cancellationToken);
+        return address is not null
+            ? ApiReplies.Ok(new InboundShareAddressView("public", address))
+            : Results.Json(ApiEnvelope<object>.Fail("public_ip_unavailable", "settings.publicIpFailed"), statusCode: StatusCodes.Status502BadGateway);
+    }
+
     private static void MapSettings(WebApplication app)
     {
+        app.MapPost("/api/settings/inbound/public-ip", GetPublicIpAsync);
         app.MapGet("/api/settings", async (V2rayRuntime runtime) => ApiReplies.Ok(await runtime.GetSettingsAsync(), "settings.loaded"));
         app.MapGet("/api/settings/inbound/shadowsocks/share-options", async (V2rayRuntime runtime, CancellationToken cancellationToken) =>
             ApiReplies.Ok(await runtime.GetShadowsocksInboundShareOptionsAsync(cancellationToken)));
