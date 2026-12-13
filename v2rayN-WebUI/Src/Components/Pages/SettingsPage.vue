@@ -150,7 +150,7 @@ const tabs = [
             </div>
           </div>
           <div class="shadowsocks-options">
-            <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.allowLANConn" />{{ t('settings.shadowsocksAllowLan') }}</label>
+            <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.allowLANConn" />{{ t('settings.allowLan') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.allowLocalAccess" />{{ t('settings.allowLocalAccess') }}</label>
             <label class="check-inline"><UiCheckbox v-model="state.inboundForm.shadowsocks.udpEnabled" />{{ t('settings.shadowsocksUdp') }}</label>
           </div>

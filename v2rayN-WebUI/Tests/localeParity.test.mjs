@@ -9,9 +9,14 @@ const testRoot = path.dirname(fileURLToPath(import.meta.url))
 const localeRoot = path.resolve(testRoot, '../Src/Locales')
 const localeNames = ['zh-CN', 'zh-TW', 'en-US']
 const inboundNetworkLabels = {
-  'zh-CN': '允许任意网络来源接入（监听所有网卡，需入站认证）',
-  'zh-TW': '允許任意網路來源接入（監聽所有網卡，需入站認證）',
-  'en-US': 'Allow connections from any network (all interfaces; inbound authentication required)',
+  'zh-CN': '监听全部网络接口',
+  'zh-TW': '監聽所有網路介面',
+  'en-US': 'Listen on all network interfaces',
+}
+const localServiceAccessLabels = {
+  'zh-CN': '允许访问本机服务',
+  'zh-TW': '允許存取本機服務',
+  'en-US': 'Allow access to services on this device',
 }
 
 // Desktop wording snapshots keep this parity check standalone, without loading ServiceLib resources.
@@ -21,7 +26,7 @@ function createLocalizer(name, messages) {
   return createI18n({ legacy: false, locale: name, messages: { [name]: messages }, missingWarn: false, fallbackWarn: false })
 }
 
-test('Desktop-parity labels stay identical except for the WebAPI-specific inbound network policy', async () => {
+test('Desktop-parity labels stay identical except for WebAPI-specific inbound labels', async () => {
   const desktopLabels = JSON.parse(await readFile(desktopLabelsPath, 'utf8'))
   for (const name of localeNames) {
     const messages = JSON.parse(await readFile(path.join(localeRoot, `${name}.json`), 'utf8'))
@@ -34,5 +39,6 @@ test('Desktop-parity labels stay identical except for the WebAPI-specific inboun
       // Compare rendered messages so escaped literals match the Desktop wording snapshots.
       assert.equal(i18n.global.t(keyPath), expected, `${name}: ${keyPath}`)
     }
+    assert.equal(i18n.global.t('settings.allowLocalAccess'), localServiceAccessLabels[name], `${name}: settings.allowLocalAccess`)
   }
 })
