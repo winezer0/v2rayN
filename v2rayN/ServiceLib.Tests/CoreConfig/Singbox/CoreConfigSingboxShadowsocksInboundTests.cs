@@ -61,12 +61,21 @@ public class CoreConfigSingboxShadowsocksInboundTests : CoreConfigSingboxService
     }
 
     [Test]
-    public async Task SocksLanRouteFilterAlsoMatchesShadowsocksInbound()
+    public async Task ExplicitLanMixedRouteFilterAlsoMatchesShadowsocksInbound()
     {
         var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);
         CoreConfigTestFactory.BindAppManagerConfig(config);
-        config.Inbound[0].AllowLANConn = true;
-        config.Inbound[0].NewPort4LAN = true;
+        config.Inbound[0].AdditionalMixedInbound = new AdditionalMixedInboundItem
+        {
+            Enabled = true,
+            Port = 2082,
+            AllowLANConn = true,
+            UdpEnabled = true,
+            AuthenticationEnabled = true,
+            User = "admin",
+            Password = "test-password",
+            RoutingTag = nameof(EInboundProtocol.socks3),
+        };
         config.Inbound[0].ShadowsocksInbound.Enabled = true;
         config.Inbound[0].ShadowsocksInbound.Port = 8390;
         config.Inbound[0].ShadowsocksInbound.AllowLANConn = true;

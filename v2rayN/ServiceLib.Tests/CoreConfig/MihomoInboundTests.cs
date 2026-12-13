@@ -107,7 +107,7 @@ public class MihomoInboundTests
     }
 
     [Test]
-    public async Task SeparateLanPortRetainsAuthenticationAndLoopbackLocalPorts()
+    public async Task AutomaticSeparatePortMigrationRetainsCredentialsAndStaysOnLoopback()
     {
         var content = new YamlMappingNode();
         var inbound = CreateInbound();
@@ -120,11 +120,11 @@ public class MihomoInboundTests
         var listeners = Listeners(content);
         await listeners.Count.Should().BeEqualTo(3);
         var local = listeners.Single(item => Value(item, "name") == "v2rayn-local");
-        var lan = listeners.Single(item => Value(item, "name") == "v2rayn-mixed");
+        var additional = listeners.Single(item => Value(item, "name") == "v2rayn-mixed");
         await Value(local, "listen").Should().BeEqualTo("127.0.0.1");
         await Value(local, "udp").Should().BeEqualTo("false");
-        await Value(lan, "listen").Should().BeEqualTo("0.0.0.0");
-        var user = (YamlMappingNode)((YamlSequenceNode)lan["users"]).Children.Single();
+        await Value(additional, "listen").Should().BeEqualTo("127.0.0.1");
+        var user = (YamlMappingNode)((YamlSequenceNode)additional["users"]).Children.Single();
         await Value(user, "username").Should().BeEqualTo("admin");
     }
 

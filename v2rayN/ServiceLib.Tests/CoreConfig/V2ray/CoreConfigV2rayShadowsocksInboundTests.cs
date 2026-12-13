@@ -42,13 +42,26 @@ public class CoreConfigV2rayShadowsocksInboundTests : CoreConfigV2rayServiceTest
     }
 
     [Test]
-    public async Task SocksLanRouteFilterAlsoMatchesShadowsocksInbound()
+    public async Task ExplicitLanMixedRouteFilterAlsoMatchesShadowsocksInbound()
     {
         var config = CreateEnabledInbound(
             allowLan: true,
             newLanPort: true,
             shadowsocksAllowLan: true,
             udpEnabled: true);
+        config.Inbound[0].AllowLANConn = false;
+        config.Inbound[0].NewPort4LAN = false;
+        config.Inbound[0].AdditionalMixedInbound = new AdditionalMixedInboundItem
+        {
+            Enabled = true,
+            Port = 2082,
+            AllowLANConn = true,
+            UdpEnabled = true,
+            AuthenticationEnabled = true,
+            User = "admin",
+            Password = "test-password",
+            RoutingTag = nameof(EInboundProtocol.socks3),
+        };
         CoreConfigTestFactory.BindAppManagerConfig(config);
         var context = CreateContext(config, [nameof(EInboundProtocol.socks3)]);
 
