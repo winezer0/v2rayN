@@ -12,7 +12,6 @@ const props = defineProps<{
   generateLabel: string
   busy: boolean
   canGenerate: boolean
-  errorMessage?: string
 }>()
 const emit = defineEmits<{ close: []; generate: [] }>()
 const { t } = useI18n()
@@ -39,7 +38,6 @@ async function copy() {
           <button class="tool-button" type="button" :aria-label="t('common.close')" @click="emit('close')"><UiIcon name="close" /></button>
         </header>
         <form class="modal-content" @submit.prevent="!busy && canGenerate && emit('generate')">
-          <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
           <slot />
           <div class="form-grid">
             <button class="button primary" type="submit" :disabled="busy || !canGenerate" :aria-busy="busy">{{ generateLabel }}</button>

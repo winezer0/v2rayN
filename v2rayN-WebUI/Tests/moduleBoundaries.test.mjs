@@ -3,6 +3,24 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { createSourceHarness } from './helpers/loadSource.mjs'
 
+test('inbound share requests report failures through the global feedback instead of Settings page status', async () => {
+  const harness = createSourceHarness()
+  const { requestScope } = harness.loadSource('Src/UI/useUiRequests.ts')
+  for (const path of [
+    '/api/settings/inbound/public-ip',
+    '/api/settings/inbound/shadowsocks/share-options',
+    '/api/settings/inbound/shadowsocks/share',
+    '/api/settings/inbound/vmess/share-options',
+    '/api/settings/inbound/vmess/share',
+    '/api/settings/inbound/mixed/local/share-options',
+    '/api/settings/inbound/mixed/local/share',
+    '/api/settings/inbound/mixed/additional-mixed/share-options',
+    '/api/settings/inbound/mixed/additional-mixed/share',
+  ]) assert.equal(requestScope(path), '')
+  assert.equal(requestScope('/api/settings/inbound'), 'settings')
+  await harness.dispose()
+})
+
 test('feedback keeps the bounded Toast queue, deduplication and confirmation ordering', async t => {
   const harness = createSourceHarness()
   t.after(() => harness.dispose())

@@ -219,6 +219,8 @@ test('inbound share requests the backend public IPv4 and offers it before interf
   assert.deepEqual(calls, [{ path: '/api/settings/inbound/public-ip', init: { method: 'POST' } }])
 
   const dialog = await readFile(new URL('../Src/Components/Modals/InboundShareDialog.vue', import.meta.url), 'utf8')
+  const app = await readFile(new URL('../Src/App.vue', import.meta.url), 'utf8')
+  assert.match(app, /settingsPageActions = .*showError/)
   const shortcuts = dialog.match(/<div class="share-address-options"[^>]*>([\s\S]*?)<\/div>/)?.[1]
   assert.ok(shortcuts)
   assert.ok(shortcuts.indexOf('@click="fetchPublicIp"') < shortcuts.indexOf('v-for="item in addresses"'))
@@ -227,12 +229,13 @@ test('inbound share requests the backend public IPv4 and offers it before interf
 
   let resolveLookup
   let rejectLookup = false
+  const reportedErrors = []
   const component = harness.loadSource('Src/Components/Modals/InboundShareDialog.vue').default
   const state = component.setup({
     actions: { getPublicIp: async () => {
       if (rejectLookup) throw { messageKey: 'settings.publicIpFailed' }
       return await new Promise(resolve => { resolveLookup = resolve })
-    } },
+    }, showError: error => reportedErrors.push(error) },
     kind: 'local',
   }, { emit() {}, expose() {} })
   const pendingLookup = state.fetchPublicIp()
@@ -248,7 +251,8 @@ test('inbound share requests the backend public IPv4 and offers it before interf
   rejectLookup = true
   await state.fetchPublicIp()
   assert.equal(state.address.value, 'manual.example')
-  assert.equal(state.errorMessage.value, 'settings.publicIpFailed')
+  assert.deepEqual(reportedErrors, [{ messageKey: 'settings.publicIpFailed' }])
+  assert.doesNotMatch(dialog, /errorMessage/)
   await harness.dispose()
 })
 

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace v2rayN.WebAPI.Services;
 
@@ -8,6 +10,7 @@ public sealed class PublicIpLookup : IDisposable
 {
     // Query every provider directly and return the first valid public IPv4 address.
     private readonly HttpClient _client;
+    private readonly ILogger<PublicIpLookup> _logger;
     private static readonly Provider[] Providers =
     [
         new("https://api.ipify.org?format=json", ResponseFormat.IpJson),
@@ -22,11 +25,16 @@ public sealed class PublicIpLookup : IDisposable
         new("https://v4.api.ipinfo.io/ip", ResponseFormat.PlainText),
     ];
 
-    public PublicIpLookup() : this(CreateDirectHandler()) { }
+    public PublicIpLookup() : this(CreateDirectHandler(), NullLogger<PublicIpLookup>.Instance) { }
 
-    internal PublicIpLookup(HttpMessageHandler handler)
+    public PublicIpLookup(ILogger<PublicIpLookup> logger) : this(CreateDirectHandler(), logger) { }
+
+    internal PublicIpLookup(HttpMessageHandler handler) : this(handler, NullLogger<PublicIpLookup>.Instance) { }
+
+    internal PublicIpLookup(HttpMessageHandler handler, ILogger<PublicIpLookup> logger)
     {
         _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 16 * 1024 };
+        _logger = logger;
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("v2rayN-WebAPI");
         _client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         _client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
@@ -80,6 +88,12 @@ public sealed class PublicIpLookup : IDisposable
         catch (HttpRequestException) { return null; }
         catch (JsonException) { return null; }
         catch (IOException) { return null; }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A provider is an external dependency. An unexpected failure from one must not abort the other lookups.
+            _logger.LogWarning(exception, "Public IP provider {Provider} failed unexpectedly.", provider.Url);
+            return null;
+        }
     }
 
     private static void ObservePendingTasks(IEnumerable<Task<IPAddress?>> tasks)

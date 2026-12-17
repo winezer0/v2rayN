@@ -8,7 +8,11 @@ export interface UiRequestState {
   started: { id: number; path: string } | null
   committed: { id: number; path: string } | null
 }
+const inboundShareDialogRequest = /^\/api\/settings\/inbound\/(?:public-ip|(?:shadowsocks|vmess|mixed\/(?:local|additional-mixed))\/share(?:-options)?)$/
+
 export function requestScope(path: string): string {
+  // These requests belong to a modal; their errors go through the app Toast, not hidden page feedback.
+  if (inboundShareDialogRequest.test(path)) return ''
   if (path.startsWith('/api/settings/dns')) return 'dns'
   if (path.startsWith('/api/settings/core-templates')) return 'templates'
   if (path.startsWith('/api/settings/routing')) return 'routing'

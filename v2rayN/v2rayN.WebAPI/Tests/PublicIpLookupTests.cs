@@ -110,7 +110,7 @@ public class PublicIpLookupTests
     {
         var handler = new StubHandler((request, call, _) => call switch
         {
-            1 => Task.FromException<HttpResponseMessage>(new HttpRequestException()),
+            1 => Task.FromException<HttpResponseMessage>(new InvalidOperationException("Unexpected provider failure.")),
             2 => Task.FromException<HttpResponseMessage>(new TaskCanceledException()),
             _ => Task.FromResult(ProviderResponse(request, "9.9.9.9")),
         });
@@ -192,7 +192,7 @@ public class PublicIpLookupTests
     [Test]
     public async Task PublicIpEndpointReturns502WhenAllProvidersFail()
     {
-        var handler = new StubHandler((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var handler = new StubHandler((_, _, _) => Task.FromException<HttpResponseMessage>(new InvalidOperationException("Unexpected provider failure.")));
         using var lookup = new PublicIpLookup(handler);
         using var services = CreateResultServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services };

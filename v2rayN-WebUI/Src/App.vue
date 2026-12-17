@@ -232,7 +232,7 @@ const settingsPageState = Object.assign(settings.settingsPageState, {
   managementKeyConfigured, environmentKeyConfigured, localAuthEnabled, localAuthAvailable,
   setupAllowedFromRequest, setupKey, setupSubmitting, setupError,
 })
-const settingsPageActions = { ...settings.settingsPageActions, configureManagementKey: session.configureManagementKey }
+const settingsPageActions = { ...settings.settingsPageActions, configureManagementKey: session.configureManagementKey, showError }
 const profileCoreTypeMappings = computed(() => settings.settings.value.coreTypes || [])
 const templatesPageState = templates.templatesPageState
 const templatesPageActions = templates.templatesPageActions
