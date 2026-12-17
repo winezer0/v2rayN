@@ -30,18 +30,21 @@ test('blocked storage does not prevent App initialization or language switching'
   assert.equal(document.documentElement.lang, 'en-US')
 })
 
-test('backup downloads handle JSON and non-JSON 401 and HTTP failures', async (t) => {
+test('backup downloads distinguish Basic challenges from application session failures', async (t) => {
   const harness = createSourceHarness()
   const previousFetch = globalThis.fetch
   t.after(async () => { globalThis.fetch = previousFetch; await harness.dispose() })
   const { useApi } = harness.loadSource('Src/Composables/useApi.ts')
   let unauthorized = 0
   const api = useApi({ getToken: () => 'session', onUnauthorized: () => { unauthorized++ }, translateKey: key => key || 'common.operationDone' })
-  for (const response of [
+  const responses = [
+    new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="v2rayN"' } }),
+    Response.json({ success: false, code: 'management_key_invalid', messageKey: 'errors.unauthorized' }, { status: 401 }),
     new Response('Unauthorized', { status: 401 }),
-    Response.json({ messageKey: 'errors.unauthorized' }, { status: 401 }),
+    Response.json({ success: false, code: 'unauthorized', messageKey: 'errors.unauthorized' }, { status: 401 }),
     new Response('Bad Gateway', { status: 502 }),
-  ]) {
+  ]
+  for (const response of responses) {
     globalThis.fetch = async () => response
     await assert.rejects(api.download('/api/backup/download'), error => {
       assert.equal(error.status, response.status)
@@ -50,7 +53,7 @@ test('backup downloads handle JSON and non-JSON 401 and HTTP failures', async (t
       return true
     })
   }
-  assert.equal(unauthorized, 2)
+  assert.equal(unauthorized, 1)
 })
 
 test('backup downloads retain the binary body and reject results from an old session', async (t) => {

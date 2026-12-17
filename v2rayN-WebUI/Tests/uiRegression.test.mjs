@@ -334,9 +334,11 @@ test('restored sessions load editor options and a 401 clears every sensitive dia
   }
   const requests = []
   let expired = false
+  let basicChallenge = false
   globalThis.fetch = async (route) => {
     requests.push(route)
-    if (expired) return Response.json({ success: false, messageKey: 'errors.unauthorized' }, { status: 401 })
+    if (basicChallenge) return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="v2rayN"' } })
+    if (expired) return Response.json({ success: false, code: 'unauthorized', messageKey: 'errors.unauthorized' }, { status: 401 })
     let data = {}
     if (route === '/api/setup/status') data = { setupRequired: false }
     else if (route === '/api/profile-groups') data = [{ id: '', isCurrent: true }]
@@ -380,6 +382,13 @@ test('restored sessions load editor options and a 401 clears every sensitive dia
   const confirmation = app.confirmDestructive('test-delete')
   const queuedConfirmation = app.confirmDestructive('test-delete-queued')
 
+  basicChallenge = true
+  await assert.rejects(app.api.request('/api/status'), (error) => error.status === 401)
+  await harness.vue.nextTick()
+  assert.equal(app.authenticated.value, true)
+  assert.equal(storage.get('v2rayn-api-session:same-origin'), 'test-session')
+
+  basicChallenge = false
   expired = true
   await assert.rejects(app.api.request('/api/status'), (error) => error.status === 401)
   await harness.vue.nextTick()

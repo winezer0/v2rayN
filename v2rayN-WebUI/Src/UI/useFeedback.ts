@@ -56,7 +56,7 @@ export function useFeedback(t: Translate, translateKey: (key?: string | null) =>
   }
   function showError(error: unknown) {
     const issue = error as ApiError
-    if (issue.name === 'AbortError') return
+    if (issue.name === 'AbortError' || issue.status === 401) return
     const baseMessage = issue.code === 'profile_group_empty'
       ? t('nodes.groupGenerationEmpty')
       : issue.messageKey ? translateKey(issue.messageKey) : issue.message || t('common.unknownError')

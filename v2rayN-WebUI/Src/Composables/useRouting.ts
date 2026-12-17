@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from 'vue'
-import type { ApiServices, Dict, ErrorHandler, Notice, Translate } from './types'
+import type { ApiError, ApiServices, Dict, ErrorHandler, Notice, Translate } from './types'
 import { deleteSelectedRoutingRules as runBatchRuleDeletion } from './batchRuleDeletion.ts'
 import { createUuid } from './uuid.ts'
 import { planSelectedMoves } from './movementOrder.ts'
@@ -203,7 +203,9 @@ export function useRouting(options: ApiServices & {
       options.showNotice(options.operationMessage(result))
       await loadRules(selectedRoutingId.value)
     } catch (error) {
-      options.showNotice(t('routing.urlImportFailed', { error: error instanceof Error ? error.message : String(error) }), 'error')
+      if ((error as ApiError)?.status !== 401) {
+        options.showNotice(t('routing.urlImportFailed', { error: error instanceof Error ? error.message : String(error) }), 'error')
+      }
     }
   }
 

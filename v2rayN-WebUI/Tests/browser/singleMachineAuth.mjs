@@ -112,8 +112,9 @@ try {
   const launchOptions = { headless: true }
   if (process.env.CHROME_EXECUTABLE) launchOptions.executablePath = resolve(process.env.CHROME_EXECUTABLE)
   browser = await chromium.launch(launchOptions)
-  const context = await browser.newContext()
-  if (basicAuthEnabled) await context.setExtraHTTPHeaders({ Authorization: basicHeader })
+  const context = await browser.newContext(basicAuthEnabled ? {
+    httpCredentials: { username: 'acceptance-user', password: 'x', origin: url },
+  } : {})
   await context.addInitScript(() => {
     localStorage.setItem('v2rayn-web-locale', 'en-US')
     localStorage.setItem('v2rayn-api-endpoint', 'https://old-backend.invalid')
@@ -145,15 +146,21 @@ try {
     const requestUrl = new URL(request.url())
     return requestUrl.pathname === '/api/events' && request.resourceType() === 'eventsource'
   }, { timeout: 30000 })
-  await page.goto(url + '/', { waitUntil: 'domcontentloaded' })
+  const uiResponse = await page.goto(url + '/', { waitUntil: 'domcontentloaded' })
+  if (basicAuthEnabled) {
+    assert.equal(uiResponse.status(), 200, 'the browser completes the Basic challenge and loads the UI')
+  }
   await page.locator('.main-nav').waitFor({ state: 'visible', timeout: 30000 })
   await page.waitForFunction(() => document.querySelector('.auth-mode-tag')?.textContent.includes('Local sign-in'))
   await Promise.all([sseTicketRequest, eventStreamRequest])
   assert.ok(apiRequests.some(request => request.path === '/api/auth/local-session' && request.method === 'POST'), 'the browser issued a session through local passwordless sign-in')
   assert.ok(apiRequests.some(request => request.path === '/api/status'), 'authenticated REST calls work')
-  const authenticatedStatusRequest = apiRequests.find(request => request.path === '/api/status')
-  assert.ok(authenticatedStatusRequest.headers['x-session-token'], 'WebUI sessions use the separate session header')
-  assert.equal(authenticatedStatusRequest.headers.authorization, basicAuthEnabled ? basicHeader : undefined, 'the Basic credential follows only the configured gate and stays separate from the session header')
+  const authenticatedStatusRequests = apiRequests.filter(request => request.path === '/api/status' && request.headers['x-session-token'])
+  assert.ok(authenticatedStatusRequests.length, 'WebUI REST requests carry the separate session header')
+  assert.ok(
+    authenticatedStatusRequests.some(request => !request.headers.authorization),
+    'the WebUI leaves Authorization to browser-managed Basic authentication',
+  )
   assert.ok(apiRequests.some(request => request.path === '/api/auth/sse-ticket' && request.method === 'POST'), 'SSE ticket issuance works')
   assert.ok(apiRequests.some(request => request.path === '/api/events' && request.type === 'eventsource'), 'the event stream connects')
   assert.ok(apiRequests.every(request => new URL(request.url).origin === url), 'all API calls stay on the UI origin')

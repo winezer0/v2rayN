@@ -34,8 +34,12 @@ test('feedback keeps the bounded Toast queue, deduplication and confirmation ord
   assert.equal(feedback.toasts.value.at(-1).id, id)
   feedback.showError({ name: 'AbortError' })
   assert.equal(feedback.toasts.value.at(-1).kind, 'success')
+  feedback.showError({ status: 401, message: 'unauthorized' })
+  assert.equal(feedback.toasts.value.length, 4)
   feedback.showError({ code: 'profile_group_empty', data: { detail: 'fixture' } })
   assert.equal(feedback.toasts.value.at(-1).message, 'nodes.groupGenerationEmpty: fixture')
+  feedback.showError({ status: 401, message: 'unauthorized' })
+  assert.equal(feedback.toasts.value.length, 4)
 
   const first = feedback.confirmDestructive('first')
   const second = feedback.confirmDestructive('second')
@@ -49,6 +53,24 @@ test('feedback keeps the bounded Toast queue, deduplication and confirmation ord
   assert.equal(await third, false)
   assert.equal(feedback.activeConfirmation.value, null)
   assert.deepEqual(feedback.toasts.value, [])
+})
+
+test('routing import does not toast an authentication response', async t => {
+  const harness = createSourceHarness()
+  t.after(() => harness.dispose())
+  const { useRouting } = harness.loadSource('Src/Composables/useRouting.ts')
+  const notices = []
+  const routing = harness.setup(() => useRouting({
+    request: async () => { throw Object.assign(new Error('unauthorized'), { status: 401 }) },
+    download: async () => ({}), data: async () => ({}), operationMessage: () => '',
+    queryPath: () => '', canonicalCode: value => String(value), coreTypeRoute: value => value,
+    t: key => key, showNotice: (...notice) => notices.push(notice), showError() {},
+    confirm: async () => true, loadStatus: async () => {},
+  }))
+  routing.routes.value = [{ id: 'route-1', url: 'https://rules.example/list' }]
+  routing.selectedRoutingId.value = 'route-1'
+  await routing.routingPageActions.importRulesFromUrl()
+  assert.deepEqual(notices, [])
 })
 
 test('row-scoped single-key actions avoid browser shortcuts and preserve guards, modal priority and cleanup', async t => {

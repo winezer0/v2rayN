@@ -1,6 +1,15 @@
 import type { ApiError, ApiInit, Dict } from './types'
 import { resolveApiUrl } from './apiEndpoint'
 
+function isBasicChallenge(response: Response): boolean {
+  return /^\s*Basic(?:\s|$)/i.test(response.headers.get('WWW-Authenticate') || '')
+}
+
+function isSessionUnauthorized(response: Response, payload: Dict | null): boolean {
+  // Basic Auth and the app session both use 401; only the session error clears the app token.
+  return response.status === 401 && payload?.code === 'unauthorized' && !isBasicChallenge(response)
+}
+
 export function useApi(options: {
   getToken: () => string
   onUnauthorized: () => void
@@ -40,7 +49,7 @@ export function useApi(options: {
         throw new DOMException('The API session changed.', 'AbortError')
       }
       if (publicRequest) return { response, payload }
-      if (response.status === 401) options.onUnauthorized()
+      if (isSessionUnauthorized(response, payload)) options.onUnauthorized()
       if (!response.ok || payload?.success === false) {
         const message = payload?.messageKey
           ? options.translateKey(payload.messageKey)
