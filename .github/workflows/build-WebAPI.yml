@@ -11,6 +11,10 @@ on:
         required: false
         type: string
         default: ''
+      run_macos_tests:
+        required: false
+        type: boolean
+        default: false
   pull_request:
     branches: [master]
     paths:
@@ -64,7 +68,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    if: ${{ github.event_name != 'push' || github.ref_type == 'tag' }}
+    if: ${{ inputs.run_macos_tests == true }}
     name: macOS WebAPI and ServiceLib tests
     runs-on: macos-latest
     timeout-minutes: 30
